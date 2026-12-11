@@ -68,8 +68,15 @@ sha256() {
 # download URL DEST SHA256
 download() {
     local tmp="$2.download"
-    echo "Downloading $1"
-    curl -fsSL --retry 3 -o "$tmp" "$1"
+    # A local scaffold can reuse pinned downloads from the template checkout.
+    # Ignore a stale cache (including another platform's Tailwind binary).
+    local cached="${GO_HTMX_TOOLS_CACHE:-}/${2##*/}"
+    if [[ -n "${GO_HTMX_TOOLS_CACHE:-}" && -f "$cached" && "$(sha256 "$cached")" == "$3" ]]; then
+        cp -- "$cached" "$tmp"
+    else
+        echo "Downloading $1"
+        curl -fsSL --retry 3 -o "$tmp" "$1"
+    fi
     local got
     got="$(sha256 "$tmp")"
     if [[ "$got" != "$3" ]]; then

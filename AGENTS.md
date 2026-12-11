@@ -24,7 +24,7 @@ dependencies unless asked. There is no Node.js or npm: Tailwind runs as a standa
 | Format Go + templ | `make fmt` |
 | Build CSS | `make css` (downloads the Tailwind standalone CLI + daisyUI into `.tools/` first) |
 | Dev server with live reload | `make dev` → http://localhost:7331 (app itself on `PORT`, default 8080) |
-| New page / component | `make new-page <name>` / `make new-component <name>` |
+| New page / component | `make new-page NAME=pricing NAV=true` / `make new-component NAME=card` |
 | Remove the demo pages and template docs (once, in a new site) | `make strip-examples` |
 
 templ is a Go tool pinned in `go.mod`: run it as `go tool templ`, never `templ` or `go install`.
@@ -60,10 +60,12 @@ templ is a Go tool pinned in `go.mod`: run it as `go tool templ`, never `templ` 
    `Render(w, r, status, components.Y(...))`; a failure the visitor should see as a page uses
    `RenderError(w, r, status)`. Don't write HTML to `w` directly.
 5. **Pages** wrap their content in `@layouts.Layout(layouts.Meta{Title, Description, Path})`. Add a nav link in
-   `templates/layouts/layout.templ` if the page should appear in the header.
+   `templates/layouts/layout.templ` if the page should appear in the header. Keep the `// scaffold:nav`
+   marker for `NAV=true`. The generator also creates a handler test. Update its assertions as the page evolves.
 6. **Routes** go in `RegisterPageRoutes` in `internal/pages/pages.go`, above the `// scaffold:routes` marker.
    Keep the marker and keep `GET /` (the 404 catch-all) last. Pages that search engines should index also
-   go in `sitemapPaths` in the same file, above `// scaffold:sitemap` (`make new-page` does both).
+   go in `sitemapPaths` in the same file, above `// scaffold:sitemap` (`make new-page` does both by default).
+   `INDEX=false` skips the sitemap and sets `layouts.Meta.NoIndex` to request exclusion from search results.
 7. **Tailwind class names must appear literally** in `.templ`/`.go`/`app.js` files so the scanner finds them.
    Don't build class names by string concatenation (`"btn-" + size`); map to full class strings instead.
 8. **Styling:** use daisyUI 5 components and semantic colours (`btn-primary`, `bg-base-200`,
@@ -110,15 +112,21 @@ The app uses htmx 4, which differs from the htmx 2 most examples online are writ
 - **Inheritance is explicit.** An attribute only applies to descendants with `:inherited`, e.g.
   `hx-boost:inherited` and `hx-indicator:inherited` on `<body>`. `hx-target`, `hx-swap` etc. on a parent do
   nothing for children unless they carry `:inherited`.
-- **Event names are `htmx:phase:action`**: `htmx:after:process` (was `htmx:load`), `htmx:before:swap`,
-  `htmx:response:error`, `htmx:error` (network errors, timeouts). Event data is in `event.detail.ctx`;
-  there is no `detail.xhr`, since requests use `fetch()`.
+- **Event names are `htmx:phase:action`**: `htmx:after:process` (was `htmx:load`; processed node is
+  `event.target`), `htmx:before:swap`, `htmx:response:error`, `htmx:error` (network errors, timeouts).
+  Event data is in `event.detail.ctx`; there is no `detail.xhr`, since requests use `fetch()`.
 - **Error responses swap by default in htmx 4.** app.js turns that off for fragment requests: they toast and
-  swap nothing, unless the element has a matching `hx-status:<code>` attribute, which then decides the
-  swap. HTML error pages for navigations (boosted links/forms, history restores) are swapped in.
-- **Renamed attributes:** `hx-disable` means "disable during the request" (was `hx-disabled-elt`);
-  `hx-ignore` skips htmx processing (was `hx-disable`). `hx-vars`, `hx-params`, `hx-ext`, `hx-history`
-  and `hx-disinherit` are gone.
+  cancel the swap, unless the element has a matching `hx-status:<code>` attribute (direct or `:inherited`)
+  or the server sends `HX-Redirect`/`HX-Refresh`/`HX-Location`/`HX-Reswap`/`HX-Retarget`. HTML error pages
+  for full-page navigations (boosted links/forms targeting `<body>`, history restores) are swapped in.
+- **Renamed attributes & request changes:** `hx-disable` means "disable during the request" (was
+  `hx-disabled-elt`); `hx-ignore` skips htmx processing (was `hx-disable`). `hx-delete` no longer includes
+  enclosing form inputs by default (add `hx-include="closest form"` if needed). `hx-vars`, `hx-params`,
+  `hx-ext`, `hx-history` and `hx-disinherit` are gone.
+- **Built-in morphing, partials and `<script>` tags:** `hx-swap="innerMorph"` / `outerMorph` and
+  `<hx-partial>` are built in. `allowScriptTags` is gone: `<script src="…">` inside swapped HTML executes
+  (inline `<script>` is still blocked by the CSP; htmx 4's `hx-csp` extension adds nonce/Trusted Types
+  gating if needed).
 - **Server side:** htmx sends `HX-Request-Type: partial` for targeted swaps and `full` for body swaps
   (boosted navigation, history restores, `hx-select`). `RenderPage` keys on it; use `pages.IsPartial(r)`
   rather than `HX-Boosted` checks.
@@ -136,7 +144,7 @@ keep them passing with `make test-race`.
    checks), unless they should not be indexed.
 3. User-facing changes to config, commands or structure are reflected in README.md, and in this file or
    `docs/agents/` if they change a rule or recipe.
-4. `make check` passes (format check, vet, staticcheck, docs references, race tests, generator smoke test,
+4. `make check` passes (format check, vet, staticcheck, docs references, race tests, template-only generator smoke test,
    build).
 
 ## Don't

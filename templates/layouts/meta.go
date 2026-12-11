@@ -20,6 +20,8 @@ type Meta struct {
 	// aria-current="page", and it forms the canonical URL. Leave it empty on
 	// error pages.
 	Path string
+	// NoIndex asks crawlers to omit this page from search results.
+	NoIndex bool
 	// Image is the link-preview image as an asset name under static/, for
 	// example "img/pricing.png". Empty means site.Image.
 	Image string

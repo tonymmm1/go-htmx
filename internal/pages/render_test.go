@@ -25,7 +25,7 @@ func TestNotFoundPage(t *testing.T) {
 
 	body := recorder.Body.String()
 	for _, expected := range []string{
-		"<title>Page not found · Go-HTMX</title>",
+		"<title>Page not found · " + templ.EscapeString(site.Name) + "</title>",
 		"Page not found",
 		"/no/such/page",
 		`href="/"`,
@@ -49,6 +49,7 @@ func TestPagesRenderContentOnlyForHTMXRequests(t *testing.T) {
 		{name: "normal navigation", wantFull: true},
 		{name: "boosted link", headers: map[string]string{"HX-Request": "true", "HX-Boosted": "true", "HX-Request-Type": "full"}, wantFull: true},
 		{name: "history restore", headers: map[string]string{"HX-Request": "true", "HX-History-Restore-Request": "true", "HX-Request-Type": "full"}, wantFull: true},
+		{name: "history restore without HX-Request", headers: map[string]string{"HX-History-Restore-Request": "true", "HX-Request-Type": "full"}, wantFull: true},
 		{name: "hx-select request", headers: map[string]string{"HX-Request": "true", "HX-Request-Type": "full"}, wantFull: true},
 		{name: "targeted htmx request", headers: map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"}, wantFull: false},
 		// Without HX-Request-Type the full page is the safe answer.
@@ -63,7 +64,7 @@ func TestPagesRenderContentOnlyForHTMXRequests(t *testing.T) {
 			}
 
 			body := recorder.Body.String()
-			if !strings.Contains(body, "About This Project") {
+			if !strings.Contains(body, "<h1") {
 				t.Errorf("response is missing the page content: %s", body)
 			}
 			if full := strings.Contains(body, "<html"); full != test.wantFull {
@@ -93,9 +94,9 @@ func TestLayoutHead(t *testing.T) {
 	body := recorder.Body.String()
 
 	for _, expected := range []string{
-		`<html lang="en">`,
-		"<title>About · Go-HTMX</title>",
-		`<meta name="description" content="What is included in the Go-HTMX starter template.">`,
+		`<html lang="` + templ.EscapeString(site.Lang) + `">`,
+		"<title>About · " + templ.EscapeString(site.Name) + "</title>",
+		`<meta name="description" content="`,
 		`<meta name="htmx-config" content="{&#34;includeIndicatorCSS&#34;:false}">`,
 		`<script src="/static/js/app.js?v=`,
 		`<script src="/static/js/htmx.min.js?v=`,
@@ -124,17 +125,18 @@ func TestLayoutHead(t *testing.T) {
 	}
 
 	home := performRequest(http.MethodGet, "/", "").Body.String()
-	if !strings.Contains(home, "<title>Go-HTMX</title>") {
+	if !strings.Contains(home, "<title>"+templ.EscapeString(site.Name)+"</title>") {
 		t.Error("home page title should be just the site name")
 	}
 }
 
 func TestLayoutLinkPreviewTags(t *testing.T) {
+	setSiteURL(t, "")
 	body := performRequest(http.MethodGet, "/about", "").Body.String()
 	for _, expected := range []string{
-		`<meta property="og:title" content="About · Go-HTMX">`,
-		`<meta property="og:description" content="What is included in the Go-HTMX starter template.">`,
-		`<meta property="og:site_name" content="Go-HTMX">`,
+		`<meta property="og:title" content="About · ` + templ.EscapeString(site.Name) + `">`,
+		`<meta property="og:description" content="`,
+		`<meta property="og:site_name" content="` + templ.EscapeString(site.Name) + `">`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("GET /about does not contain %q", expected)
@@ -175,7 +177,7 @@ func TestRenderError(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
 	}
 	body := recorder.Body.String()
-	for _, expected := range []string{"<title>Something went wrong · Go-HTMX</title>", ">500</p>", `href="/"`} {
+	for _, expected := range []string{"<title>Something went wrong · " + templ.EscapeString(site.Name) + "</title>", ">500</p>", `href="/"`} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("error page does not contain %q", expected)
 		}
@@ -186,25 +188,43 @@ func TestRenderError(t *testing.T) {
 }
 
 // The production CSP is script-src 'self'; style-src 'self', so rendered pages
-// must not rely on inline scripts, inline styles, or hx-on handlers.
+// must not rely on inline scripts, inline styles, or htmx features that compile
+// JavaScript at runtime (hx-on, js: values, hx-trigger filters).
 func TestPagesAreCSPCompatible(t *testing.T) {
 	scriptTag := regexp.MustCompile(`<script\b[^>]*>`)
+	hxJSAttr := regexp.MustCompile(`(?:data-)?hx-[a-z-]+(?::[a-z-]+)*="(?:js|javascript):`)
+	hxTriggerFilter := regexp.MustCompile(`(?:data-)?hx-trigger="[^"]*\[`)
+
+	check := func(t *testing.T, body string) {
+		t.Helper()
+		for _, tag := range scriptTag.FindAllString(body, -1) {
+			if !strings.Contains(tag, " src=") {
+				t.Errorf("inline script: %s", tag)
+			}
+		}
+		for _, forbidden := range []string{` style="`, "<style", "hx-on", "javascript:"} {
+			if strings.Contains(body, forbidden) {
+				t.Errorf("page contains %q", forbidden)
+			}
+		}
+		if match := hxJSAttr.FindString(body); match != "" {
+			t.Errorf("page uses dynamic JS in htmx attribute: %s", match)
+		}
+		if match := hxTriggerFilter.FindString(body); match != "" {
+			t.Errorf("page uses hx-trigger filter (needs unsafe-eval): %s", match)
+		}
+	}
 
 	for _, target := range append(slices.Clone(sitemapPaths), "/missing") {
 		t.Run(target, func(t *testing.T) {
-			body := performRequest(http.MethodGet, target, "").Body.String()
-			for _, tag := range scriptTag.FindAllString(body, -1) {
-				if !strings.Contains(tag, " src=") {
-					t.Errorf("inline script: %s", tag)
-				}
-			}
-			for _, forbidden := range []string{` style="`, "<style", "hx-on", "javascript:"} {
-				if strings.Contains(body, forbidden) {
-					t.Errorf("page contains %q", forbidden)
-				}
-			}
+			check(t, performRequest(http.MethodGet, target, "").Body.String())
 		})
 	}
+	t.Run("error page", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		RenderError(recorder, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusInternalServerError)
+		check(t, recorder.Body.String())
+	})
 }
 
 func TestRender(t *testing.T) {

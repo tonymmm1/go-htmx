@@ -15,22 +15,52 @@ GOVULNCHECK_VERSION ?= v1.9.0
 
 GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags="-s -w"
 # Directories holding Go code (avoids walking .tools and friends).
-GO_DIRS  := cmd internal static templates
+GO_DIRS  := cmd internal static templates scripts/setup
 
 .DEFAULT_GOAL := help
+
+# A positional generator name is data, even if it also names a Make target.
+# Keep the regular rules out of this invocation (including clean and dev).
+ifneq ($(filter new-page new-component,$(MAKECMDGOALS)),)
+ifeq ($(filter new-page new-component,$(firstword $(MAKECMDGOALS))),)
+$(error Invoke the generator on its own)
+endif
+ifneq ($(words $(MAKECMDGOALS)),1)
+ifneq ($(words $(MAKECMDGOALS)),2)
+$(error Expected a single generator name)
+endif
+ifdef NAME
+$(error Pass either NAME or a positional name)
+endif
+override NAME := $(word 2,$(MAKECMDGOALS))
+ifeq ($(filter new-page new-component,$(NAME)),)
+.PHONY: $(NAME)
+$(NAME): ;
+else
+$(error Use NAME for a generator name matching another generator)
+endif
+endif
+export NAME NAV INDEX
+.PHONY: new-page new-component
+new-page:
+	@bash scripts/new-page.sh "$$NAME"
+new-component:
+	@bash scripts/new-component.sh "$$NAME"
+else
 
 .PHONY: all help setup tools deps generate css dev watch-templ watch-css \
 	build run test test-race test-generators check-docs fmt fmt-check vet lint check audit \
 	docker-build docker-up docker-down compose-up compose-dev compose-down \
-	clean clean-all new-page new-component strip-examples
+	clean clean-all strip-examples
 
 all: dev
 
 ## Setup ---------------------------------------------------------------------
 
 # One-command setup: fixes module paths, creates .env, installs deps, builds CSS
+setup: export MODULE := $(MODULE)
 setup:
-	@bash setup.sh $(MODULE)
+	@bash setup.sh "$$MODULE"
 
 # templ is pinned as a Go tool in go.mod; the Tailwind standalone CLI and the
 # daisyUI plugin are downloaded into .tools/ with pinned checksums (no Node.js).
@@ -91,9 +121,11 @@ test: css generate
 test-race: css generate
 	@CGO_ENABLED=1 go test -race ./...
 
-# Verify generators still compile after a module rename
-test-generators: css
+# The scaffolder removes itself. Downstream sites run their own generated Go tests.
+test-generators: tools
+ifneq ($(wildcard create-go-htmx.sh),)
 	@bash scripts/test-generators.sh
+endif
 
 # Verify paths, links and make targets referenced in the agent docs exist
 check-docs:
@@ -158,19 +190,9 @@ clean-all: clean
 
 ## Generators -------------------------------------------------------------------
 
-new-page:
-	@bash scripts/new-page.sh $(filter-out $@,$(MAKECMDGOALS))
-
-new-component:
-	@bash scripts/new-component.sh $(filter-out $@,$(MAKECMDGOALS))
-
 # Remove the demo pages and the template's own docs from a new site
 strip-examples:
 	@bash scripts/strip-examples.sh
-
-# Lets generator arguments (make new-page about-us) pass through as goals
-%:
-	@:
 
 help:
 	@echo "Go-HTMX Makefile Commands:"
@@ -184,8 +206,8 @@ help:
 	@echo "  make css                  - Build minified CSS"
 	@echo ""
 	@echo "Generators:"
-	@echo "  make new-page <name>      - Generate a new page"
-	@echo "  make new-component <name> - Generate a new component"
+	@echo "  make new-page NAME=pricing [NAV=true] [INDEX=false] - Page, route and test"
+	@echo "  make new-component NAME=card - Generate a new component"
 	@echo "  make strip-examples       - Remove the demo pages and template docs (new sites)"
 	@echo ""
 	@echo "Quality:"
@@ -213,3 +235,4 @@ help:
 	@echo "  make tools                - Download Tailwind CLI + daisyUI into .tools/"
 	@echo "  make clean                - Clean build artifacts"
 	@echo "  make clean-all            - Also remove .tools/ and the Go module cache"
+endif

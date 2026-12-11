@@ -24,9 +24,9 @@
 //
 // Vendored files:
 //
-//   - js/htmx.min.js: htmx 4.0.1, copied from package/dist/htmx.min.js in
-//     https://registry.npmjs.org/htmx.org/-/htmx.org-4.0.1.tgz
-//     (sha384-Qp9rdC8H7EqOoX+nR0P3RPG2Noji+qdwJlGpfzwQJsfOpp3sGwIdSP9xO3+UlEhn).
+//   - js/htmx.min.js: htmx 4.0.2, copied from package/dist/htmx.min.js in
+//     https://registry.npmjs.org/htmx.org/-/htmx.org-4.0.2.tgz
+//     (sha384-6NzMyCdh08UZ4b4M17SJJKQLdDijx4z2IqqKLKD0Q/PzCFQLpFuk3konY0WgqbTy).
 //     To update, download the new version's tarball, replace the file, check
 //     it against the SRI hash published by htmx, and update the version and
 //     hash here and in static_test.go.
@@ -42,7 +42,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -114,7 +114,7 @@ func Configure(dev bool, dir string) {
 			panic(fmt.Sprintf("static: %v", err))
 		}
 		a.embedded = embedded
-		log.Printf("static: serving assets from %s (development)", dir)
+		slog.Info("static assets", slog.String("mode", "development"), slog.String("dir", dir))
 		current.Store(a)
 		return
 	}
@@ -130,8 +130,14 @@ func Configure(dev bool, dir string) {
 		gz += len(firstNonNil(f.gz, f.data))
 		br += len(firstNonNil(f.br, f.gz, f.data))
 	}
-	log.Printf("static: serving %d embedded assets (%d bytes, %d gzip, %d br; prepared in %s)",
-		len(a.files), raw, gz, br, a.prepared.Round(time.Millisecond))
+	slog.Info("static assets",
+		slog.String("mode", "embedded"),
+		slog.Int("files", len(a.files)),
+		slog.Int("bytes", raw),
+		slog.Int("gzip_bytes", gz),
+		slog.Int("br_bytes", br),
+		slog.Duration("prepared", a.prepared.Round(time.Millisecond)),
+	)
 	current.Store(a)
 }
 
@@ -363,7 +369,7 @@ func Path(name string) string {
 		}
 		if a.embedded != nil {
 			if _, err := fs.Stat(a.embedded, name); err != nil {
-				a.warnOnce(name, "static.Path(%q): file is not embedded and will 404 in production; rebuild the binary or add its directory to the //go:embed directive in static/static.go", name)
+				a.warnOnce(name, "static asset is not embedded and will 404 in production; rebuild the binary or add its directory to //go:embed in static/static.go")
 			}
 		}
 		return url
@@ -372,13 +378,13 @@ func Path(name string) string {
 	if f, ok := a.files[name]; ok {
 		return url + "?v=" + f.hash
 	}
-	a.warnOnce(name, "static.Path(%q): no such embedded asset; using an unversioned URL", name)
+	a.warnOnce(name, "no such embedded static asset; using unversioned URL")
 	return url
 }
 
-func (a *assets) warnOnce(name, format string, args ...any) {
+func (a *assets) warnOnce(name, msg string) {
 	if _, loaded := a.warned.LoadOrStore(name, struct{}{}); !loaded {
-		log.Printf(format, args...)
+		slog.Warn(msg, slog.String("asset", name))
 	}
 }
 

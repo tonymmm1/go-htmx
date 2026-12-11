@@ -65,10 +65,14 @@ The only app JavaScript. It's loaded without `defer` so the saved theme applies 
 everything else is an event listener on `document` (so it survives hx-boost body swaps):
 
 - theme toggle: `data-theme` on `<html>`, saved in `localStorage`;
+- after a body swap, refresh the description, canonical link, robots and link-preview tags from the
+  response head. htmx updates the title. Fragment swaps leave page metadata alone.
 - error handling for htmx 4, which swaps 4xx/5xx responses by default. On `htmx:response:error`, a
-  navigation (`HX-Request-Type: full`) that received an HTML error page, such as the 404 page, is swapped
-  in like a normal page load. Any other error response sets `ctx.swap = "none"` and stops the URL push,
-  then shows a toast, unless the source element has a matching `hx-status:<code>` attribute.
+  full-page navigation (targeting `<body>` or a history restore) that received an HTML error page, such as
+  the 404 page, is swapped in like a normal page load. Any other error response cancels the swap in
+  `htmx:before:swap` (stopping main, OOB, `<hx-partial>` and history updates) and shows a toast, unless the
+  element has a matching `hx-status:<code>` attribute (direct or `:inherited`) or the server sent
+  `HX-Redirect`, `HX-Refresh`, `HX-Location`, `HX-Reswap` or `HX-Retarget`.
   `htmx:error` (network failure, timeout, swap exception) shows a toast too. Toast text comes from the
   status code and is inserted with `textContent`.
 
@@ -109,6 +113,12 @@ template updates into a site rarely conflicts.
 Real environment variables override `.env`. Handlers reach config through `pages.Handler.Config`.
 
 ## Build and dev tooling
+
+- `setup.sh` passes the previous and new module paths to `scripts/setup`, which parses the imports
+  in Go and templ sources. The helper also applies the scaffolder's optional site name and origin.
+- `make test-generators` snapshots the template into a temporary Git repository and creates demo and clean
+  projects from it. Each runs its own `make check`. The scaffolder removes itself in generated projects,
+  so their checks skip the template lifecycle and run generated handler tests with the rest of the Go suite.
 
 - `make dev` runs `go tool templ generate --watch --cmd="go run ./cmd/server" --proxy=…` alongside
   Tailwind's watcher. `.go` changes restart the server; text-only `.templ` changes reload the browser

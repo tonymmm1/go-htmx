@@ -12,7 +12,7 @@ embedded, and needs no Node.js: CSS is built with the Tailwind standalone CLI.
 ## Why it's lightweight
 
 - **The whole home page is about 28 KB with Brotli** (31 KB gzipped), including the stylesheet (~12 KB),
-  htmx (~12 KB) and the app script (~2 KB). No client framework and no CDN: htmx 4.0.1 is vendored in
+  htmx (~12 KB) and the app script (~2 KB). No client framework and no CDN: htmx 4.0.2 is vendored in
   `static/js/`.
 - **A ~9 MB static binary** (`CGO_ENABLED=0`, stripped) contains the server, the compiled templates and
   every static asset.
@@ -28,8 +28,8 @@ embedded, and needs no Node.js: CSS is built with the Tailwind standalone CLI.
 - `net/http` routing (Go 1.22+ patterns), graceful shutdown, server timeouts, HTTP/1.1 + h2c, `GET /healthz`
 - Middleware: structured request logging (`log/slog`), panic recovery, security headers with a strict
   Content Security Policy, CSRF protection, per-IP rate limiting, gzip
-- Page rendering that serves full documents to normal and boosted navigation and just the content to
-  plain htmx requests
+- Page rendering that serves full documents to normal navigation, boosted links, history restores and
+  `hx-select`, and just the page content to targeted htmx requests (`HX-Request-Type: partial`)
 - `hx-boost` navigation with a progress bar, a light/dark theme toggle, error toasts for failed htmx
   requests, and styled 404 and 500 pages
 - `/robots.txt`, `/sitemap.xml`, canonical links and Open Graph tags
@@ -39,7 +39,30 @@ embedded, and needs no Node.js: CSS is built with the Tailwind standalone CLI.
 
 ## Quick start
 
-Prerequisites: Go 1.27+, make and curl. No Node.js or npm.
+You need Go 1.27.5 or later, Git, make and curl. The scaffolder creates an initial commit using your Git identity.
+With `GOTOOLCHAIN=auto`, Go downloads the toolchain required by `go.mod` if your installed version is older.
+
+For a new site with a minimal home page, About page and project README, run
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tonymmm1/go-htmx/main/create-go-htmx.sh \
+  | bash -s -- my-project github.com/you/my-project --clean --name "My Website" --url https://example.org
+cd my-project
+make dev
+```
+
+Omit `--clean` to keep the demos. The name defaults to the project directory in clean mode.
+The optional URL is an HTTP(S) origin. Leave it out until you have a production domain.
+By default the script clones the public repository's default branch. Set `GO_HTMX_TEMPLATE_REPO`
+to use another Git repository. For a local checkout, run the script from the parent directory
+where you want to create the new site. The `--local` option includes uncommitted edits and
+non-ignored new files in template source directories. Review those files before sharing the project.
+
+```bash
+bash go-htmx/create-go-htmx.sh my-project example.org/my-project --local --clean
+```
+
+To start from a clone and keep the template history, run
 
 ```bash
 git clone https://github.com/tonymmm1/go-htmx.git my-project
@@ -83,7 +106,7 @@ internal/
     pages.go              Routes, sitemap paths and page handlers
     examples.go           The /examples demo (removed by make strip-examples)
     seo.go                /robots.txt, /sitemap.xml, /favicon.ico
-    render.go             RenderPage, Render, RenderError, IsHTMX, IsBoosted
+    render.go             RenderPage, Render, RenderError, IsHTMX, IsBoosted, IsPartial
 templates/
   layouts/layout.templ    Document shell, nav, theme toggle, toasts
   layouts/meta.go         layouts.Meta (title, description, canonical URL, preview image)
@@ -93,12 +116,13 @@ static/
   static.go               Embeds and serves assets (go:embed, hashing, Brotli/gzip, ETags)
   css/                    Tailwind output (generated, gitignored)
   js/app.js               Theme toggle and htmx error toasts
-  js/htmx.min.js          Vendored htmx 4.0.1
+  js/htmx.min.js          Vendored htmx 4.0.2
   img/favicon.svg
 styles/input.css          Tailwind entry point (daisyUI themes, custom CSS)
 .tools/                   Tailwind standalone CLI + daisyUI bundle (downloaded, gitignored)
 scripts/                  install-tools.sh, new-page.sh, new-component.sh, strip-examples.sh,
                           test-generators.sh, check-docs.sh
+scripts/setup/            Go import rewriting and site branding
 setup.sh                  Project setup and module rename
 create-go-htmx.sh         Scaffolder: clone, setup, git init
 docs/ui.md                UI library guide (daisyUI, shadcn-style alternatives)
@@ -111,12 +135,15 @@ AGENTS.md                 Instructions for coding agents (CLAUDE.md imports it)
 ### Pages
 
 ```bash
-make new-page contact-us
+make new-page NAME=contact-us NAV=true
+make new-page NAME=thank-you INDEX=false
 ```
 
-This creates `templates/pages/contact-us.templ` and adds `GET /contact-us`, a sitemap entry and
-`HandleContactUs` to `internal/pages/pages.go`. Add a link to the nav in `templates/layouts/layout.templ` yourself if you want
-one.
+The first command creates `templates/pages/contact-us.templ` and `internal/pages/contact-us_page_test.go`,
+registers `GET /contact-us` and `HandleContactUs`, and adds the page to the sitemap and navigation.
+`NAV` defaults to `false` and `INDEX` defaults to `true`. Setting `INDEX=false` omits the sitemap
+entry and adds a `noindex` robots tag. The page stays publicly accessible. The positional form `make new-page contact-us`
+also works. Run `make generate` or leave `make dev` running.
 
 By hand, a page is a templ component wrapped in `layouts.Layout`:
 
@@ -178,7 +205,7 @@ needs to branch on the request type itself.
 ### Components
 
 ```bash
-make new-component feature-card   # templates/components/feature-card.templ
+make new-component NAME=feature-card   # templates/components/feature-card.templ
 ```
 
 Use it from a page with `@components.FeatureCard("Title")` after importing
@@ -244,7 +271,7 @@ and checksums there.
 
 ## Starting a site from the template
 
-After `make setup`, two steps turn the template into your site:
+If you kept the demo, follow these steps after `make setup`. Clean sites can go straight to step 2.
 
 1. `make strip-examples` removes the `/examples` demo (handlers, templates, tests, links) and the
    template's own `README.md`, `QUICKSTART.md` and `COMPARISON.md`, leaving a short README for your project.
@@ -259,7 +286,7 @@ After `make setup`, two steps turn the template into your site:
 | `RateLimit`, `RateWindow` | Requests per client IP per window (default 100 per minute) |
 | `CSP` | Extra Content Security Policy sources per directive, for analytics, embeds or an image host |
 
-`/sitemap.xml` lists `sitemapPaths` in `internal/pages/pages.go` (`make new-page` adds to it), and
+`/sitemap.xml` lists `sitemapPaths` in `internal/pages/pages.go` (`make new-page` adds to it by default), and
 `/robots.txt` allows all crawlers and points at the sitemap. Docker image and container names follow the
 module name.
 
@@ -352,10 +379,10 @@ Run `make` (or `make help`) for the list.
 | `dev` | templ watcher + Tailwind watcher, http://localhost:7331 |
 | `build` / `run` | Build `./bin/server` (CSS, templ, static binary) / build and run it |
 | `generate` / `css` | `go tool templ generate` / minified Tailwind build |
-| `new-page <name>` / `new-component <name>` | Generators |
+| `new-page NAME=pricing` / `new-component NAME=card` | Generate a page with a test (optional `NAV=true`, `INDEX=false`) or a component |
 | `strip-examples` | Remove the demo pages and the template's own docs from a new site |
 | `test` / `test-race` | `go test ./...` / with the race detector |
-| `test-generators` | Run both generators and `strip-examples` in a temp copy with a different module path, then vet and test |
+| `test-generators` | In the template, create demo and clean sites locally, rename modules, exercise cleanup and generators, then run the sites' own checks. Skipped when the scaffolder has been removed. |
 | `check-docs` | Fail if `AGENTS.md`, `docs/ui.md` or `docs/agents/` reference missing files, links or make targets |
 | `fmt` / `fmt-check` | Format Go and templ files / fail if anything is unformatted |
 | `vet` / `lint` | `go vet` / `go vet` + staticcheck |

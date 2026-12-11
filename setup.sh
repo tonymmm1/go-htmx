@@ -5,7 +5,7 @@
 # Usage: bash setup.sh [module-path]
 #
 # Safe to re-run. It:
-#   1. checks prerequisites (Go 1.27+, make, curl),
+#   1. checks prerequisites (Go version from go.mod, make, curl),
 #   2. optionally sets the module path in go.mod, then rewrites any remaining
 #      template import paths in .go/.templ files (also fixes up projects created
 #      with `gonew`, which only rewrites .go files),
@@ -20,8 +20,8 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-readonly TEMPLATE_MODULE="github.com/tonymmm1/go-htmx"
 readonly NEW_MODULE="${1:-}"
+if (( $# )); then shift; fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
@@ -45,13 +45,11 @@ echo -e "${NC}"
 # --- Prerequisites ----------------------------------------------------------
 step "Checking prerequisites..."
 
-command -v go &> /dev/null || fail "Go is not installed. Please install Go 1.27 or later."
-GO_VERSION=$(go env GOVERSION)
-if [[ ! "$GO_VERSION" =~ ^go([0-9]+)\.([0-9]+) ]] ||
-    (( BASH_REMATCH[1] < 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] < 27) )); then
-    fail "Go 1.27 or later is required (found ${GO_VERSION})."
-fi
-ok "Go ${GO_VERSION}"
+REQUIRED_GO=$(awk '$1 == "go" { print $2; exit }' go.mod)
+command -v go &> /dev/null || fail "Go is not installed. Please install Go $REQUIRED_GO or later."
+# Let Go select the toolchain and enforce the complete version in go.mod.
+OLD_MODULE=$(go list -m -f '{{.Path}}') || fail "Could not load go.mod. This project requires Go $REQUIRED_GO or later."
+ok "$(go env GOVERSION)"
 
 command -v curl &> /dev/null || fail "curl is not installed (needed to download the Tailwind CLI)."
 ok "curl"
@@ -62,30 +60,17 @@ ok "make"
 # --- Module path ------------------------------------------------------------
 step "Checking module path..."
 
-if [[ -n "$NEW_MODULE" ]]; then
-    [[ "$NEW_MODULE" =~ ^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$ ]] || fail "Invalid module path: $NEW_MODULE"
-    go mod edit -module "$NEW_MODULE"
-fi
+CURRENT_MODULE="${NEW_MODULE:-$OLD_MODULE}"
+[[ "$CURRENT_MODULE" =~ ^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$ ]] || fail "Invalid module path: $CURRENT_MODULE"
 
-CURRENT_MODULE=$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' go.mod)
-
-if [[ "$CURRENT_MODULE" != "$TEMPLATE_MODULE" ]]; then
-    # Match the template path only as a whole path element, so re-running is a
-    # no-op even when the new path starts with the template path.
-    old_pattern="${TEMPLATE_MODULE//./\\.}\\([/\"]\\)"
-    updated=0
-    while IFS= read -r -d '' file; do
-        if grep -q "${TEMPLATE_MODULE}[/\"]" "$file"; then
-            sed "s#${old_pattern}#${CURRENT_MODULE}\\1#g" "$file" > "$file.module-update"
-            mv -- "$file.module-update" "$file"
-            updated=$((updated + 1))
-        fi
-    done < <(find cmd internal static templates scripts -type f \
-        \( -name '*.go' -o -name '*.templ' -o -name '*.sh' \) ! -name '*_templ.go' -print0)
-    ok "Module is $CURRENT_MODULE (updated $updated file(s))"
-else
-    ok "Module is $CURRENT_MODULE"
+# Validate the new path before changing files. Keep the old path available for
+# repeat renames and let the helper repair .templ imports left behind by gonew.
+go mod edit -module "$CURRENT_MODULE" -print > /dev/null
+go run -buildvcs=false ./scripts/setup -from "$OLD_MODULE" -to "$CURRENT_MODULE" "$@"
+if [[ "$OLD_MODULE" != "$CURRENT_MODULE" ]]; then
+    go mod edit -module "$CURRENT_MODULE"
 fi
+ok "Module is $CURRENT_MODULE"
 
 # --- Environment ------------------------------------------------------------
 step "Checking .env..."

@@ -6,31 +6,18 @@ repo root, and `pagetemplates`/`components` are the package names of `templates/
 
 ## Add a page
 
-1. `make new-page pricing` creates `pricing.templ` in `templates/pages/`, adds `GET /pricing` above
-   `// scaffold:routes`, adds `"/pricing"` to `sitemapPaths`, and adds `HandlePricing` to
-   `internal/pages/pages.go`. To do it by hand, copy `templates/pages/about.templ` and `HandleAbout`.
-2. Fill in `layouts.Meta`: a `Title` (rendered as "Pricing · Go-HTMX", using the site name), a one-sentence
-   `Description`, and `Path` matching the route. `Description` also feeds `og:description`; set `Image` to
-   an asset name such as `img/pricing.png` for a page-specific link-preview image.
-3. To show it in the header, add `@navLink(meta.Path, "/pricing", "Pricing")` to the `<ul>` in
-   `templates/layouts/layout.templ`.
-4. Add a test in `internal/pages/pages_test.go`:
+1. `make new-page NAME=pricing NAV=true` creates the page in `templates/pages/`, adds `GET /pricing`
+   and `HandlePricing` to `internal/pages/pages.go`, registers the sitemap entry and adds a header link.
+   Omit `NAV=true` to skip the link. Keep the `// scaffold:routes`, `// scaffold:sitemap` and
+   `// scaffold:nav` markers in place.
+2. Fill in `layouts.Meta` with the page title, a one-sentence description and a path matching the route.
+   Set `Image` to an asset such as `img/pricing.png` for a page-specific link preview.
+3. Adapt the generated test under `internal/pages/` to the finished page. It checks the route's status,
+   title and robots metadata through the mux. Run `make generate` and `make check`.
 
-   ```go
-   func TestPricingPage(t *testing.T) {
-   	recorder := performRequest(http.MethodGet, "/pricing", "")
-   	if recorder.Code != http.StatusOK {
-   		t.Fatalf("GET /pricing returned %d", recorder.Code)
-   	}
-   	if !strings.Contains(recorder.Body.String(), "<title>Pricing · Go-HTMX</title>") {
-   		t.Error("missing page title")
-   	}
-   }
-   ```
-
-`TestPagesAreCSPCompatible` in `internal/pages/render_test.go` checks every page in `sitemapPaths` for
-inline scripts and styles, and `/sitemap.xml` lists them. A page that should not be indexed (a thank-you
-page, an account page) is left out of `sitemapPaths`; check it for inline scripts and styles yourself.
+Use `INDEX=false` for a page that should stay out of search results. It sets `layouts.Meta.NoIndex`
+and leaves the page out of `sitemapPaths`. Check those pages for inline scripts and styles yourself.
+`TestPagesAreCSPCompatible` in `internal/pages/render_test.go` covers the pages in the sitemap.
 
 ## Configure the site
 
@@ -137,15 +124,16 @@ func (h *Handler) HandleSubscribe(w http.ResponseWriter, r *http.Request) {
 
 - Validate on the server. HTML attributes like `type="email"` and `required` are a convenience only.
 - Use 4xx only for requests the UI shouldn't produce (malformed input, unknown action); those toast.
-- To return validation errors with a 422 instead, give the form `hx-status:422="target:#subscribe-errors"`
-  (or `swap:outerHTML`); an element with a matching `hx-status` attribute handles its own error responses
-  and app.js stays out of it.
+- To return validation errors with a 422 instead, give the form
+  `hx-status:422="target:#subscribe-errors swap:innerHTML"` (or `swap:outerHTML` when the response
+  replaces the form itself); an element with a matching `hx-status` attribute (direct or `:inherited`)
+  handles its own error responses and app.js stays out of it.
 - State-changing routes must not be `GET`. CSRF protection covers unsafe methods automatically.
 - Test the error and success paths with `performRequest(http.MethodPost, "/subscribe", "email=x")`.
 
 ## Add a reusable component
 
-`make new-component feature-card` creates `feature-card.templ` in `templates/components/` with
+`make new-component NAME=feature-card` creates `feature-card.templ` in `templates/components/` with
 `templ FeatureCard(title string)`. Use it as `@components.FeatureCard("Fast")`, after importing
 `<module>/templates/components`. Components take typed parameters; pass `templ.Attributes` or
 `children...` when callers need to customise them.
@@ -166,8 +154,10 @@ document.addEventListener("click", function (event) {
 ```
 
 - To initialise something on content htmx inserts (including the first page load), listen for
-  `htmx:after:process` on `document` (htmx 2 called it `htmx:load`). app.js runs before htmx loads, so use
-  the event rather than `htmx.onLoad`.
+  `htmx:after:process` on `document` (htmx 2 called it `htmx:load`). The processed node is
+  `event.target` (on `hx-boost` body swaps it fires once per top-level child of `<body>`, so scope work
+  to `event.target`, or listen for `htmx:after:swap` for whole-document re-init). app.js runs before
+  htmx loads, so use the event rather than `htmx.onLoad`.
 - Any Tailwind/daisyUI class that app.js adds must appear literally in app.js; it's in Tailwind's `@source`
   list.
 - `hx-confirm="Delete this?"` works under the CSP and needs no JavaScript.
@@ -232,8 +222,10 @@ func (h *Handler) HandleEvents(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-The gzip middleware skips `text/event-stream`, and the CSP allows same-origin `connect-src`. htmx's SSE
-support is a separate extension (`htmx-ext-sse`), which would need vendoring into `static/js/`.
+The gzip middleware skips `text/event-stream`, and the CSP allows same-origin `connect-src`. htmx 4
+ships SSE as the `hx-sse` extension (`dist/ext/hx-sse.min.js` in the `htmx.org` npm tarball, using
+`hx-sse:*` attributes); vendor it into `static/js/` and load it after `htmx.min.js` if you want
+declarative SSE instead of `EventSource` in `static/js/app.js`.
 
 ## Change the look
 

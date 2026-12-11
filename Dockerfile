@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_VERSION=1.27
+ARG GO_VERSION=1.27.5
 
 # --- Development: Go toolchain for `docker compose --profile dev up dev`
 #     (make dev downloads the Tailwind CLI into .tools/ on first run)

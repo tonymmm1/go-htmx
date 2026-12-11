@@ -37,6 +37,11 @@ if [[ -e "$COMPONENT_FILE" ]]; then
     exit 1
 fi
 
+if grep -Eq "^[[:space:]]*templ[[:space:]]+${COMPONENT_TYPE}[[:space:]]*\\(" templates/components/*.templ 2>/dev/null; then
+    echo "Error: component ${COMPONENT_TYPE} already exists."
+    exit 1
+fi
+
 trap 'rm -f -- "$COMPONENT_TMP"' EXIT
 mkdir -p templates/components
 
