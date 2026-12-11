@@ -49,6 +49,7 @@ func TestPagesRenderContentOnlyForHTMXRequests(t *testing.T) {
 		{name: "normal navigation", wantFull: true},
 		{name: "boosted link", headers: map[string]string{"HX-Request": "true", "HX-Boosted": "true", "HX-Request-Type": "full"}, wantFull: true},
 		{name: "history restore", headers: map[string]string{"HX-Request": "true", "HX-History-Restore-Request": "true", "HX-Request-Type": "full"}, wantFull: true},
+		{name: "history restore without HX-Request", headers: map[string]string{"HX-History-Restore-Request": "true", "HX-Request-Type": "full"}, wantFull: true},
 		{name: "hx-select request", headers: map[string]string{"HX-Request": "true", "HX-Request-Type": "full"}, wantFull: true},
 		{name: "targeted htmx request", headers: map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"}, wantFull: false},
 		// Without HX-Request-Type the full page is the safe answer.
@@ -186,25 +187,43 @@ func TestRenderError(t *testing.T) {
 }
 
 // The production CSP is script-src 'self'; style-src 'self', so rendered pages
-// must not rely on inline scripts, inline styles, or hx-on handlers.
+// must not rely on inline scripts, inline styles, or htmx features that compile
+// JavaScript at runtime (hx-on, js: values, hx-trigger filters).
 func TestPagesAreCSPCompatible(t *testing.T) {
 	scriptTag := regexp.MustCompile(`<script\b[^>]*>`)
+	hxJSAttr := regexp.MustCompile(`(?:data-)?hx-[a-z-]+(?::[a-z-]+)*="(?:js|javascript):`)
+	hxTriggerFilter := regexp.MustCompile(`(?:data-)?hx-trigger="[^"]*\[`)
+
+	check := func(t *testing.T, body string) {
+		t.Helper()
+		for _, tag := range scriptTag.FindAllString(body, -1) {
+			if !strings.Contains(tag, " src=") {
+				t.Errorf("inline script: %s", tag)
+			}
+		}
+		for _, forbidden := range []string{` style="`, "<style", "hx-on", "javascript:"} {
+			if strings.Contains(body, forbidden) {
+				t.Errorf("page contains %q", forbidden)
+			}
+		}
+		if match := hxJSAttr.FindString(body); match != "" {
+			t.Errorf("page uses dynamic JS in htmx attribute: %s", match)
+		}
+		if match := hxTriggerFilter.FindString(body); match != "" {
+			t.Errorf("page uses hx-trigger filter (needs unsafe-eval): %s", match)
+		}
+	}
 
 	for _, target := range append(slices.Clone(sitemapPaths), "/missing") {
 		t.Run(target, func(t *testing.T) {
-			body := performRequest(http.MethodGet, target, "").Body.String()
-			for _, tag := range scriptTag.FindAllString(body, -1) {
-				if !strings.Contains(tag, " src=") {
-					t.Errorf("inline script: %s", tag)
-				}
-			}
-			for _, forbidden := range []string{` style="`, "<style", "hx-on", "javascript:"} {
-				if strings.Contains(body, forbidden) {
-					t.Errorf("page contains %q", forbidden)
-				}
-			}
+			check(t, performRequest(http.MethodGet, target, "").Body.String())
 		})
 	}
+	t.Run("error page", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		RenderError(recorder, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusInternalServerError)
+		check(t, recorder.Body.String())
+	})
 }
 
 func TestRender(t *testing.T) {

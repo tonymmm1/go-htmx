@@ -34,6 +34,7 @@ templ Counter(count int) {
 		hx-post="/examples/counter"
 		hx-target="#counter-demo"
 		hx-swap="outerHTML"
+		hx-disable="findAll button"
 	>
 		<input type="hidden" name="count" value={ strconv.Itoa(count) }/>
 		<button id="counter-decrement" class="btn btn-circle" type="submit" name="action" value="decrement" aria-label="Decrease counter">−</button>

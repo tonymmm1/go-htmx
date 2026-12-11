@@ -28,8 +28,8 @@ embedded, and needs no Node.js: CSS is built with the Tailwind standalone CLI.
 - `net/http` routing (Go 1.22+ patterns), graceful shutdown, server timeouts, HTTP/1.1 + h2c, `GET /healthz`
 - Middleware: structured request logging (`log/slog`), panic recovery, security headers with a strict
   Content Security Policy, CSRF protection, per-IP rate limiting, gzip
-- Page rendering that serves full documents to normal and boosted navigation and just the content to
-  plain htmx requests
+- Page rendering that serves full documents to normal navigation, boosted links, history restores and
+  `hx-select`, and just the page content to targeted htmx requests (`HX-Request-Type: partial`)
 - `hx-boost` navigation with a progress bar, a light/dark theme toggle, error toasts for failed htmx
   requests, and styled 404 and 500 pages
 - `/robots.txt`, `/sitemap.xml`, canonical links and Open Graph tags
@@ -83,7 +83,7 @@ internal/
     pages.go              Routes, sitemap paths and page handlers
     examples.go           The /examples demo (removed by make strip-examples)
     seo.go                /robots.txt, /sitemap.xml, /favicon.ico
-    render.go             RenderPage, Render, RenderError, IsHTMX, IsBoosted
+    render.go             RenderPage, Render, RenderError, IsHTMX, IsBoosted, IsPartial
 templates/
   layouts/layout.templ    Document shell, nav, theme toggle, toasts
   layouts/meta.go         layouts.Meta (title, description, canonical URL, preview image)

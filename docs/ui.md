@@ -68,15 +68,18 @@ template's constraints:
    tags, either move that code into a file or add per-request CSP nonces (`templ.WithNonce` plus a nonce in
    the CSP header in `internal/middleware`). Moving the code is simpler.
 3. **Re-initialise after htmx swaps.** Components that need JavaScript must be initialised on content htmx
-   inserts. Listen for `htmx:after:process` (htmx 4's name for htmx 2's `htmx:load`), which fires for every
-   new element including the initial page, in
-   `static/js/app.js`, and call the library's init function on the new element. For example, Basecoat
-   documents `window.basecoat.initAll()`:
+   inserts. Listen for `htmx:after:process` (htmx 4's name for htmx 2's `htmx:load`) in
+   `static/js/app.js` and pass `event.target` to the library's scoped init function. If the library only
+   offers a whole-document `initAll()`, listen for `DOMContentLoaded` and `htmx:after:swap` instead
+   (`htmx:after:process` fires once per top-level child of `<body>` on `hx-boost` swaps). For example,
+   Basecoat documents `window.basecoat.initAll()`:
 
    ```js
-   document.addEventListener("htmx:after:process", function () {
+   function initUI() {
      if (window.basecoat) window.basecoat.initAll();
-   });
+   }
+   document.addEventListener("DOMContentLoaded", initUI);
+   document.addEventListener("htmx:after:swap", initUI);
    ```
 
    shadcn-templ documents its own re-initialisation API for htmx in its integration guide.

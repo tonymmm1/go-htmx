@@ -137,9 +137,10 @@ func (h *Handler) HandleSubscribe(w http.ResponseWriter, r *http.Request) {
 
 - Validate on the server. HTML attributes like `type="email"` and `required` are a convenience only.
 - Use 4xx only for requests the UI shouldn't produce (malformed input, unknown action); those toast.
-- To return validation errors with a 422 instead, give the form `hx-status:422="target:#subscribe-errors"`
-  (or `swap:outerHTML`); an element with a matching `hx-status` attribute handles its own error responses
-  and app.js stays out of it.
+- To return validation errors with a 422 instead, give the form
+  `hx-status:422="target:#subscribe-errors swap:innerHTML"` (or `swap:outerHTML` when the response
+  replaces the form itself); an element with a matching `hx-status` attribute (direct or `:inherited`)
+  handles its own error responses and app.js stays out of it.
 - State-changing routes must not be `GET`. CSRF protection covers unsafe methods automatically.
 - Test the error and success paths with `performRequest(http.MethodPost, "/subscribe", "email=x")`.
 
@@ -166,8 +167,10 @@ document.addEventListener("click", function (event) {
 ```
 
 - To initialise something on content htmx inserts (including the first page load), listen for
-  `htmx:after:process` on `document` (htmx 2 called it `htmx:load`). app.js runs before htmx loads, so use
-  the event rather than `htmx.onLoad`.
+  `htmx:after:process` on `document` (htmx 2 called it `htmx:load`). The processed node is
+  `event.target` (on `hx-boost` body swaps it fires once per top-level child of `<body>`, so scope work
+  to `event.target`, or listen for `htmx:after:swap` for whole-document re-init). app.js runs before
+  htmx loads, so use the event rather than `htmx.onLoad`.
 - Any Tailwind/daisyUI class that app.js adds must appear literally in app.js; it's in Tailwind's `@source`
   list.
 - `hx-confirm="Delete this?"` works under the CSP and needs no JavaScript.
@@ -232,8 +235,10 @@ func (h *Handler) HandleEvents(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-The gzip middleware skips `text/event-stream`, and the CSP allows same-origin `connect-src`. htmx's SSE
-support is a separate extension (`htmx-ext-sse`), which would need vendoring into `static/js/`.
+The gzip middleware skips `text/event-stream`, and the CSP allows same-origin `connect-src`. htmx 4
+ships SSE as the `hx-sse` extension (`dist/ext/hx-sse.min.js` in the `htmx.org` npm tarball, using
+`hx-sse:*` attributes); vendor it into `static/js/` and load it after `htmx.min.js` if you want
+declarative SSE instead of `EventSource` in `static/js/app.js`.
 
 ## Change the look
 

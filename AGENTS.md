@@ -110,16 +110,21 @@ The app uses htmx 4, which differs from the htmx 2 most examples online are writ
 - **Inheritance is explicit.** An attribute only applies to descendants with `:inherited`, e.g.
   `hx-boost:inherited` and `hx-indicator:inherited` on `<body>`. `hx-target`, `hx-swap` etc. on a parent do
   nothing for children unless they carry `:inherited`.
-- **Event names are `htmx:phase:action`**: `htmx:after:process` (was `htmx:load`), `htmx:before:swap`,
-  `htmx:response:error`, `htmx:error` (network errors, timeouts). Event data is in `event.detail.ctx`;
-  there is no `detail.xhr`, since requests use `fetch()`.
+- **Event names are `htmx:phase:action`**: `htmx:after:process` (was `htmx:load`; processed node is
+  `event.target`), `htmx:before:swap`, `htmx:response:error`, `htmx:error` (network errors, timeouts).
+  Event data is in `event.detail.ctx`; there is no `detail.xhr`, since requests use `fetch()`.
 - **Error responses swap by default in htmx 4.** app.js turns that off for fragment requests: they toast and
   cancel the swap, unless the element has a matching `hx-status:<code>` attribute (direct or `:inherited`)
   or the server sends `HX-Redirect`/`HX-Refresh`/`HX-Location`/`HX-Reswap`/`HX-Retarget`. HTML error pages
   for full-page navigations (boosted links/forms targeting `<body>`, history restores) are swapped in.
-- **Renamed attributes:** `hx-disable` means "disable during the request" (was `hx-disabled-elt`);
-  `hx-ignore` skips htmx processing (was `hx-disable`). `hx-vars`, `hx-params`, `hx-ext`, `hx-history`
-  and `hx-disinherit` are gone.
+- **Renamed attributes & request changes:** `hx-disable` means "disable during the request" (was
+  `hx-disabled-elt`); `hx-ignore` skips htmx processing (was `hx-disable`). `hx-delete` no longer includes
+  enclosing form inputs by default (add `hx-include="closest form"` if needed). `hx-vars`, `hx-params`,
+  `hx-ext`, `hx-history` and `hx-disinherit` are gone.
+- **Built-in morphing, partials and `<script>` tags:** `hx-swap="innerMorph"` / `outerMorph` and
+  `<hx-partial>` are built in. `allowScriptTags` is gone: `<script src="…">` inside swapped HTML executes
+  (inline `<script>` is still blocked by the CSP; htmx 4's `hx-csp` extension adds nonce/Trusted Types
+  gating if needed).
 - **Server side:** htmx sends `HX-Request-Type: partial` for targeted swaps and `full` for body swaps
   (boosted navigation, history restores, `hx-select`). `RenderPage` keys on it; use `pages.IsPartial(r)`
   rather than `HX-Boosted` checks.

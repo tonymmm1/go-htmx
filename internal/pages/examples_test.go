@@ -19,6 +19,7 @@ func TestExamplesPageIncludesWorkingHTMXPatterns(t *testing.T) {
 		`hx-get="/examples/time"`,
 		`hx-get="/examples/search"`,
 		`hx-post="/examples/counter"`,
+		`hx-disable="findAll button"`,
 		`hx-trigger="input changed delay:300ms, search"`,
 	} {
 		if !strings.Contains(body, expected) {
