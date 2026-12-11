@@ -57,35 +57,69 @@
     }, 6000);
   }
 
-  // handlesStatus reports whether elt declares hx-status for this status code
-  // (exact, 50x or 5xx), in which case it decides how the response is swapped.
+  // handlesStatus reports whether elt (or an ancestor via :inherited) declares
+  // hx-status for this status code (exact, 50x or 5xx), in which case htmx
+  // decides how the response is swapped.
   function handlesStatus(elt, status) {
+    if (!elt || !elt.hasAttribute) return false;
     var code = String(status);
     var patterns = [code, code.slice(0, 2) + "x", code[0] + "xx"];
-    return !!elt && patterns.some(function (pattern) {
-      return elt.hasAttribute("hx-status:" + pattern);
+    return patterns.some(function (pattern) {
+      var name = "hx-status:" + pattern;
+      if (
+        elt.hasAttribute(name) ||
+        elt.hasAttribute("data-" + name) ||
+        elt.hasAttribute(name + ":append") ||
+        elt.hasAttribute("data-" + name + ":append")
+      ) {
+        return true;
+      }
+      var inh = "hx-status\\:" + pattern + "\\:inherited";
+      return !!elt.closest(
+        "[" + inh + "],[data-" + inh + "],[" + inh + "\\:append],[data-" + inh + "\\:append]"
+      );
     });
   }
 
+  // serverHandled reports whether the server sent an HX-* control header that
+  // explicitly directs how htmx handles this response.
+  function serverHandled(hx) {
+    return !!hx && !!(
+      hx.redirect ||
+      hx.refresh === "true" ||
+      hx.location ||
+      hx.reswap ||
+      hx.retarget
+    );
+  }
+
+  // Error responses suppressed by the htmx:response:error listener are also
+  // cancelled in htmx:before:swap so OOB swaps, <hx-partial> elements and
+  // HX-Push-Url/HX-Replace-Url headers in the error body do not apply either.
+  var suppressed = new WeakSet();
+
   // htmx 4 swaps 4xx/5xx responses like any other. Two cases are kept apart:
-  //   - Page navigations (boosted links and forms, history restores: htmx
-  //     sends HX-Request-Type: full) that receive an HTML error page, such as
-  //     the 404 page, swap it in like a normal page load.
-  //   - Everything else (fragment requests, or a plain-text error such as the
-  //     rate limiter's 429) shows a toast and swaps nothing, so a fragment
-  //     target never fills with an error body and the URL is not pushed.
-  //     Elements with a matching hx-status attribute handle the response
-  //     themselves.
-  // This listener runs before htmx applies hx-status and noSwap, and setting
-  // ctx.swap to "none" is what noSwap does internally.
+  //   - Full-page navigations (boosted links/forms targeting <body>, history
+  //     restores) that receive an HTML error page, such as the 404 page, swap
+  //     it in like a normal page load.
+  //   - Everything else (fragment requests—including hx-select—or a plain-text
+  //     error such as the rate limiter's 429) shows a toast and cancels the
+  //     swap, so a fragment target never fills with an error body and the URL
+  //     is not pushed. Elements with a matching hx-status attribute (direct or
+  //     inherited) and responses with server HX-Redirect/Refresh/Location/
+  //     Reswap/Retarget headers handle the error themselves.
   document.addEventListener("htmx:response:error", function (event) {
     var ctx = event.detail.ctx;
     var status = ctx.response.status;
-    var type = ctx.response.headers.get("Content-Type") || "";
-    var navigation = ctx.request.headers["HX-Request-Type"] === "full";
-    if (navigation && type.indexOf("text/html") === 0) return;
+    var type = (ctx.response.headers.get("Content-Type") || "").toLowerCase();
+    var isBodySwap =
+      ctx.target === document.body ||
+      ctx.request.headers["HX-History-Restore-Request"] === "true";
+    if (isBodySwap && type.indexOf("text/html") === 0) return;
+    if (serverHandled(ctx.hx)) return;
     if (handlesStatus(ctx.sourceElement, status)) return;
 
+    suppressed.add(ctx);
     ctx.swap = "none";
     ctx.push = false;
     ctx.replace = false;
@@ -95,14 +129,23 @@
     );
   });
 
-  // Network failures, timeouts (htmx 4 aborts requests after 60s by default)
-  // and swap exceptions. Intentional aborts from hx-sync don't fire this.
+  document.addEventListener("htmx:before:swap", function (event) {
+    if (event.detail && suppressed.has(event.detail.ctx)) {
+      event.preventDefault();
+    }
+  });
+
+  // Network failures, timeouts (htmx 4 aborts requests after 60s by default
+  // with reason "timeout") and swap exceptions. Intentional aborts from
+  // hx-sync don't fire this.
   document.addEventListener("htmx:error", function (event) {
-    var detail = event.detail;
+    var detail = event.detail || {};
     var error = detail.error;
-    var timedOut = error && error.name === "AbortError" &&
-      detail.ctx && detail.ctx.request.signal &&
-      detail.ctx.request.signal.reason === "timeout";
+    var signal = detail.ctx && detail.ctx.request && detail.ctx.request.signal;
+    var timedOut =
+      error === "timeout" ||
+      (error && error.name === "TimeoutError") ||
+      !!(signal && signal.aborted && signal.reason === "timeout");
     if (timedOut) {
       toast("The server took too long to respond. Please try again.");
     } else if (detail.ctx && !detail.ctx.response) {

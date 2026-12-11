@@ -114,8 +114,9 @@ The app uses htmx 4, which differs from the htmx 2 most examples online are writ
   `htmx:response:error`, `htmx:error` (network errors, timeouts). Event data is in `event.detail.ctx`;
   there is no `detail.xhr`, since requests use `fetch()`.
 - **Error responses swap by default in htmx 4.** app.js turns that off for fragment requests: they toast and
-  swap nothing, unless the element has a matching `hx-status:<code>` attribute, which then decides the
-  swap. HTML error pages for navigations (boosted links/forms, history restores) are swapped in.
+  cancel the swap, unless the element has a matching `hx-status:<code>` attribute (direct or `:inherited`)
+  or the server sends `HX-Redirect`/`HX-Refresh`/`HX-Location`/`HX-Reswap`/`HX-Retarget`. HTML error pages
+  for full-page navigations (boosted links/forms targeting `<body>`, history restores) are swapped in.
 - **Renamed attributes:** `hx-disable` means "disable during the request" (was `hx-disabled-elt`);
   `hx-ignore` skips htmx processing (was `hx-disable`). `hx-vars`, `hx-params`, `hx-ext`, `hx-history`
   and `hx-disinherit` are gone.

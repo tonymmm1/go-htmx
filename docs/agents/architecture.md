@@ -66,9 +66,11 @@ everything else is an event listener on `document` (so it survives hx-boost body
 
 - theme toggle: `data-theme` on `<html>`, saved in `localStorage`;
 - error handling for htmx 4, which swaps 4xx/5xx responses by default. On `htmx:response:error`, a
-  navigation (`HX-Request-Type: full`) that received an HTML error page, such as the 404 page, is swapped
-  in like a normal page load. Any other error response sets `ctx.swap = "none"` and stops the URL push,
-  then shows a toast, unless the source element has a matching `hx-status:<code>` attribute.
+  full-page navigation (targeting `<body>` or a history restore) that received an HTML error page, such as
+  the 404 page, is swapped in like a normal page load. Any other error response cancels the swap in
+  `htmx:before:swap` (stopping main, OOB, `<hx-partial>` and history updates) and shows a toast, unless the
+  element has a matching `hx-status:<code>` attribute (direct or `:inherited`) or the server sent
+  `HX-Redirect`, `HX-Refresh`, `HX-Location`, `HX-Reswap` or `HX-Retarget`.
   `htmx:error` (network failure, timeout, swap exception) shows a toast too. Toast text comes from the
   status code and is inserted with `textContent`.
 

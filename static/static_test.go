@@ -528,7 +528,7 @@ func TestEmbeddedAssets(t *testing.T) {
 // TestVendoredHTMXIntegrity pins the vendored htmx build to its published
 // subresource integrity hash. Update both together.
 func TestVendoredHTMXIntegrity(t *testing.T) {
-	const want = "sha384-Qp9rdC8H7EqOoX+nR0P3RPG2Noji+qdwJlGpfzwQJsfOpp3sGwIdSP9xO3+UlEhn"
+	const want = "sha384-6NzMyCdh08UZ4b4M17SJJKQLdDijx4z2IqqKLKD0Q/PzCFQLpFuk3konY0WgqbTy"
 
 	data, err := embedded.ReadFile("js/htmx.min.js")
 	if err != nil {
