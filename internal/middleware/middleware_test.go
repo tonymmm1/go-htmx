@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tonymmm1/go-htmx/internal/site"
 )
 
 var discardOptions = Options{Logger: slog.New(slog.DiscardHandler)}
@@ -142,6 +144,22 @@ func TestBuildCSP(t *testing.T) {
 	}
 	if strings.Contains(got, "media-src") {
 		t.Errorf("buildCSP = %q, want no directive without sources", got)
+	}
+}
+
+func TestStackReadsSiteCSP(t *testing.T) {
+	previous := site.CSP
+	site.CSP = map[string][]string{"script-src": {"https://analytics.example"}}
+	t.Cleanup(func() { site.CSP = previous })
+
+	handler := Stack(http.HandlerFunc(okHandler), discardOptions)
+	request := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	request.RemoteAddr = "192.0.2.1:1234"
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if csp := recorder.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self' https://analytics.example") {
+		t.Errorf("Content-Security-Policy = %q, want site.CSP source included", csp)
 	}
 }
 

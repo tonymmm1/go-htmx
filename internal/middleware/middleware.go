@@ -29,8 +29,6 @@ var cspBaseline = [][2]string{
 	{"frame-ancestors", "'none'"},
 }
 
-var contentSecurityPolicy = buildCSP(site.CSP)
-
 // buildCSP appends the extra sources to each baseline directive. Directives
 // outside the baseline (frame-src, media-src, ...) start from 'self'.
 func buildCSP(extra map[string][]string) string {
@@ -83,11 +81,12 @@ func Stack(next http.Handler, opts Options) http.Handler {
 		logger = slog.Default()
 	}
 
+	csp := buildCSP(site.CSP)
 	rateLimiter := newIPRateLimiter(site.RateLimit, site.RateWindow, opts.TrustedProxies)
 	middlewares := []middleware{
 		requestLogger(logger, opts.TrustedProxies),
 		recoverPanics(logger, opts.ServerError),
-		securityHeaders,
+		securityHeaders(csp),
 		blockDangerousMethods,
 		rateLimiter.Handler,
 		// Rejects cross-site POST/PUT/PATCH/DELETE using Sec-Fetch-Site and
@@ -162,15 +161,17 @@ func blockDangerousMethods(next http.Handler) http.Handler {
 // securityHeaders sets browser hardening headers. HSTS is deliberately left
 // out: the app often runs on plain HTTP behind a TLS-terminating proxy, which
 // is the better place to set Strict-Transport-Security.
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
-		h.Set("Permissions-Policy", permissionsPolicy)
-		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		next.ServeHTTP(w, r)
-	})
+func securityHeaders(csp string) middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			h.Set("Content-Security-Policy", csp)
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			h.Set("Permissions-Policy", permissionsPolicy)
+			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("X-Frame-Options", "DENY")
+			next.ServeHTTP(w, r)
+		})
+	}
 }

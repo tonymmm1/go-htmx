@@ -19,8 +19,13 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$TEST_ROOT"
-cp "$PROJECT_ROOT/go.mod" "$PROJECT_ROOT/go.sum" "$TEST_ROOT/"
-cp -R "$PROJECT_ROOT/cmd" "$PROJECT_ROOT/internal" "$PROJECT_ROOT/static" "$PROJECT_ROOT/templates" "$PROJECT_ROOT/scripts" "$TEST_ROOT/"
+cp "$PROJECT_ROOT/go.mod" "$PROJECT_ROOT/go.sum" "$PROJECT_ROOT/Makefile" \
+    "$PROJECT_ROOT/AGENTS.md" "$PROJECT_ROOT/README.md" "$PROJECT_ROOT/QUICKSTART.md" \
+    "$PROJECT_ROOT/COMPARISON.md" "$PROJECT_ROOT/create-go-htmx.sh" \
+    "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/docker-compose.yml" "$TEST_ROOT/"
+cp -R "$PROJECT_ROOT/cmd" "$PROJECT_ROOT/internal" "$PROJECT_ROOT/static" \
+    "$PROJECT_ROOT/templates" "$PROJECT_ROOT/scripts" "$PROJECT_ROOT/docs" \
+    "$PROJECT_ROOT/styles" "$TEST_ROOT/"
 
 replace_module() {
     local file="$1"
@@ -87,6 +92,14 @@ if grep -rnE --include='*.go' --include='*.templ' --exclude='*_templ.go' '/examp
     echo "strip-examples.sh left references to the examples behind" >&2
     exit 1
 fi
+for removed in QUICKSTART.md COMPARISON.md create-go-htmx.sh; do
+    if [[ -e "$removed" ]]; then
+        echo "strip-examples.sh did not remove $removed" >&2
+        exit 1
+    fi
+done
+grep -Fxq '# site' README.md || { echo "strip-examples.sh did not rewrite README.md" >&2; exit 1; }
+bash scripts/check-docs.sh
 go tool templ generate
 gofmt -l cmd internal static templates | grep . && { echo "strip-examples.sh left unformatted Go files" >&2; exit 1; }
 go tool templ fmt -fail templates
