@@ -39,7 +39,8 @@ embedded, and needs no Node.js: CSS is built with the Tailwind standalone CLI.
 
 ## Quick start
 
-You need Go 1.27+, Git, make and curl. The scaffolder creates an initial commit using your Git identity.
+You need Go 1.27.5 or later, Git, make and curl. The scaffolder creates an initial commit using your Git identity.
+With `GOTOOLCHAIN=auto`, Go downloads the toolchain required by `go.mod` if your installed version is older.
 
 For a new site with a minimal home page, About page and project README, run
 

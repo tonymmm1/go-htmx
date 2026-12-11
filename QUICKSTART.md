@@ -1,6 +1,6 @@
 # Quick Start
 
-You need Go 1.27+, Git, make and curl. There's no Node.js or npm: the CSS is built with the Tailwind standalone
+You need Go 1.27.5 or later, Git, make and curl. There's no Node.js or npm: the CSS is built with the Tailwind standalone
 CLI, which setup downloads into `.tools/`.
 
 ## 1. Create a project
