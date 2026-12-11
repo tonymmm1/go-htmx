@@ -22,6 +22,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tonymmm1/go-htmx/internal/site"
 )
 
 // TestBrowserHTMXAndAppJS runs end-to-end checks of static/js/app.js, vendored
@@ -38,6 +40,9 @@ func TestBrowserHTMXAndAppJS(t *testing.T) {
 		t.Skip("no Chromium/Chrome binary found on PATH")
 	}
 
+	previousURL := site.URL
+	site.URL = "https://browser.example"
+	t.Cleanup(func() { site.URL = previousURL })
 	app := NewServer(testConfig()).Handler()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_test/slow", func(w http.ResponseWriter, r *http.Request) {
@@ -105,12 +110,28 @@ func TestBrowserHTMXAndAppJS(t *testing.T) {
 		}
 	})
 
+	t.Run("navigation fits a narrow screen", func(t *testing.T) {
+		cdp.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
+			"width": 320, "height": 640, "deviceScaleFactor": 1, "mobile": true,
+		})
+		defer cdp.call(t, "Emulation.clearDeviceMetricsOverride", nil)
+		cdp.waitFor(t, `document.documentElement.scrollWidth <= 320 &&
+			[...document.querySelectorAll("header a, header button")].every(el => {
+				const rect = el.getBoundingClientRect();
+				return rect.width > 0 && rect.left >= 0 && rect.right <= 320;
+			})`)
+	})
+
 	t.Run("boosted navigation and history back", func(t *testing.T) {
+		const metadataMatches = `document.querySelector('link[rel="canonical"]')?.href === "https://browser.example" + location.pathname &&
+			document.querySelector('meta[property="og:url"]')?.content === "https://browser.example" + location.pathname &&
+			document.querySelector('meta[property="og:title"]')?.content === document.title &&
+			document.querySelector('meta[property="og:description"]')?.content === document.querySelector('meta[name="description"]')?.content`
 		cdp.eval(t, `document.querySelector('a[href="/about"]').click()`)
-		cdp.waitFor(t, `location.pathname === "/about" && document.title.includes("About")`)
+		cdp.waitFor(t, `location.pathname === "/about" && document.title.includes("About") && `+metadataMatches)
 
 		cdp.eval(t, `history.back()`)
-		cdp.waitFor(t, `location.pathname === "/" && document.querySelector("h1")?.textContent.includes("Hello")`)
+		cdp.waitFor(t, `location.pathname === "/" && document.querySelector("h1") && `+metadataMatches)
 	})
 
 	t.Run("boosted 404 HTML swaps in without toast", func(t *testing.T) {
@@ -122,6 +143,7 @@ func TestBrowserHTMXAndAppJS(t *testing.T) {
 			a.click();
 		})()`)
 		cdp.waitFor(t, `location.pathname === "/missing" && document.querySelector("h1")?.textContent === "Page not found"`)
+		cdp.waitFor(t, `!document.querySelector('link[rel="canonical"], meta[property="og:url"]')`)
 		if got := cdp.toasts(t); len(got) != 0 {
 			t.Errorf("toasts = %v, want none", got)
 		}

@@ -38,6 +38,9 @@ templ Layout(meta Meta) {
 				<meta charset="UTF-8"/>
 				<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 				<title>{ meta.FullTitle() }</title>
+				if meta.NoIndex {
+					<meta name="robots" content="noindex"/>
+				}
 				if meta.Description != "" {
 					<meta name="description" content={ meta.Description }/>
 				}
@@ -65,24 +68,25 @@ templ Layout(meta Meta) {
 			</head>
 			<body class="flex min-h-screen flex-col" hx-boost:inherited="true" hx-indicator:inherited="#page-progress">
 				<div id="page-progress" class="page-progress htmx-indicator" aria-hidden="true"></div>
-				<header class="navbar bg-base-100 shadow-lg">
-					<div class="flex-1">
-						<a class="btn btn-ghost text-xl" href="/">{ site.Name }</a>
+				<header class="navbar flex-wrap bg-base-100 shadow-lg">
+					<div class="min-w-0 flex-1">
+						<a class="btn btn-ghost max-w-full text-xl" href="/"><span class="truncate">{ site.Name }</span></a>
 					</div>
-					<nav class="flex flex-none items-center" aria-label="Main">
-						<ul class="menu menu-horizontal px-1">
+					<nav class="order-last w-full min-w-0 sm:order-none sm:w-auto sm:max-w-2/3" aria-label="Main">
+						<ul class="menu menu-horizontal w-full flex-wrap justify-center px-1">
 							@navLink(meta.Path, "/", "Home")
 							@navLink(meta.Path, "/examples", "Examples")
 							@navLink(meta.Path, "/about", "About")
+							// scaffold:nav
 						</ul>
-						@themeToggle()
 					</nav>
+					@themeToggle()
 				</header>
 				<main id="main" class="flex flex-1 flex-col">
 					{ children... }
 				</main>
 				<footer class="footer footer-center border-t border-base-300 bg-base-200 p-10 text-base-content">
-					<p>{ site.Footer }</p>
+					<p class="min-w-0 wrap-anywhere">{ site.Footer }</p>
 				</footer>
 				<div id="toasts" class="toast toast-end z-50"></div>
 			</body>
@@ -91,7 +95,7 @@ templ Layout(meta Meta) {
 }
 
 templ navLink(current, href, label string) {
-	<li>
+	<li class="min-w-0 max-w-full wrap-anywhere">
 		<a
 			href={ templ.URL(href) }
 			if current == href {

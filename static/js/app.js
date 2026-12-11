@@ -32,6 +32,24 @@
     } catch (e) {}
   });
 
+  // htmx updates the title on body swaps but leaves the rest of <head> alone.
+  // Replace only page metadata, including removing tags absent on error pages.
+  document.addEventListener("htmx:after:swap", function (event) {
+    var ctx = event.detail.ctx;
+    if (ctx.target !== document.body || ctx.swap === "none") return;
+    var head = ctx.text && ctx.text.match(/<head\b[^>]*>[\s\S]*?<\/head>/i);
+    if (!head) return;
+    var incoming = new DOMParser().parseFromString(head[0], "text/html").head;
+    var selector =
+      'meta[name="description"], meta[name="robots"], link[rel="canonical"], meta[property^="og:"], meta[name="twitter:card"]';
+    document.head.querySelectorAll(selector).forEach(function (tag) {
+      tag.remove();
+    });
+    incoming.querySelectorAll(selector).forEach(function (tag) {
+      document.head.append(tag);
+    });
+  });
+
   // htmx errors are reported with a toast. The message comes from the status
   // code, never from the response body, and is inserted with textContent.
   function toast(message) {

@@ -20,8 +20,8 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-readonly TEMPLATE_MODULE="github.com/tonymmm1/go-htmx"
 readonly NEW_MODULE="${1:-}"
+if (( $# )); then shift; fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
@@ -62,30 +62,18 @@ ok "make"
 # --- Module path ------------------------------------------------------------
 step "Checking module path..."
 
-if [[ -n "$NEW_MODULE" ]]; then
-    [[ "$NEW_MODULE" =~ ^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$ ]] || fail "Invalid module path: $NEW_MODULE"
-    go mod edit -module "$NEW_MODULE"
-fi
+OLD_MODULE=$(go list -m -f '{{.Path}}')
+CURRENT_MODULE="${NEW_MODULE:-$OLD_MODULE}"
+[[ "$CURRENT_MODULE" =~ ^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$ ]] || fail "Invalid module path: $CURRENT_MODULE"
 
-CURRENT_MODULE=$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' go.mod)
-
-if [[ "$CURRENT_MODULE" != "$TEMPLATE_MODULE" ]]; then
-    # Match the template path only as a whole path element, so re-running is a
-    # no-op even when the new path starts with the template path.
-    old_pattern="${TEMPLATE_MODULE//./\\.}\\([/\"]\\)"
-    updated=0
-    while IFS= read -r -d '' file; do
-        if grep -q "${TEMPLATE_MODULE}[/\"]" "$file"; then
-            sed "s#${old_pattern}#${CURRENT_MODULE}\\1#g" "$file" > "$file.module-update"
-            mv -- "$file.module-update" "$file"
-            updated=$((updated + 1))
-        fi
-    done < <(find cmd internal static templates scripts -type f \
-        \( -name '*.go' -o -name '*.templ' -o -name '*.sh' \) ! -name '*_templ.go' -print0)
-    ok "Module is $CURRENT_MODULE (updated $updated file(s))"
-else
-    ok "Module is $CURRENT_MODULE"
+# Validate the new path before changing files. Keep the old path available for
+# repeat renames and let the helper repair .templ imports left behind by gonew.
+go mod edit -module "$CURRENT_MODULE" -print > /dev/null
+go run -buildvcs=false ./scripts/setup -from "$OLD_MODULE" -to "$CURRENT_MODULE" "$@"
+if [[ "$OLD_MODULE" != "$CURRENT_MODULE" ]]; then
+    go mod edit -module "$CURRENT_MODULE"
 fi
+ok "Module is $CURRENT_MODULE"
 
 # --- Environment ------------------------------------------------------------
 step "Checking .env..."

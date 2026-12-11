@@ -1,12 +1,12 @@
 #!/bin/bash
 
 # create-go-htmx: Scaffold a new go-htmx project
-# Usage: bash create-go-htmx.sh [project-name] [module-path]
+# Usage: bash create-go-htmx.sh [project-name] [module-path] [--local] [--clean] [--name NAME] [--url ORIGIN]
 # Or: curl -sSL <url> | bash -s -- my-project github.com/you/my-project
 # Or (gonew): go run golang.org/x/tools/cmd/gonew@latest github.com/tonymmm1/go-htmx example.com/you/app
 #             then run `make setup` inside the new directory.
 
-set -e
+set -eo pipefail
 
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
@@ -14,7 +14,33 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-TEMPLATE_REPO="https://github.com/tonymmm1/go-htmx.git"
+TEMPLATE_REPO="${GO_HTMX_TEMPLATE_REPO:-https://github.com/tonymmm1/go-htmx.git}"
+
+usage() {
+    echo "Usage: bash create-go-htmx.sh [project-name] [module-path] [--local] [--clean] [--name NAME] [--url ORIGIN]"
+}
+
+CLEAN=false
+LOCAL=false
+SITE_NAME=""
+SITE_URL=""
+args=()
+while (( $# )); do
+    case "$1" in
+        --clean) CLEAN=true ;;
+        --local) LOCAL=true ;;
+        --name|--url)
+            if [[ -z "${2:-}" || "$2" == --* ]]; then usage >&2; exit 1; fi
+            if [[ "$1" == --name ]]; then SITE_NAME="$2"; else SITE_URL="$2"; fi
+            shift ;;
+        --help|-h) usage; exit 0 ;;
+        -*) usage >&2; exit 1 ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+set -- "${args[@]}"
+if (( $# > 2 )) || { (( $# == 0 )) && [[ ! -t 0 ]]; }; then usage >&2; exit 1; fi
 
 # Banner
 echo -e "${BLUE}"
@@ -44,7 +70,7 @@ if [ -z "$PROJECT_NAME" ]; then
 fi
 
 # Validate project name
-if [[ ! "$PROJECT_NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+if [[ ! "$PROJECT_NAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]; then
     echo -e "${RED}Error: Project name can only contain letters, numbers, hyphens, and underscores${NC}"
     exit 1
 fi
@@ -73,26 +99,47 @@ fi
 
 command -v git &> /dev/null || { echo -e "${RED}Error: git is not installed${NC}"; exit 1; }
 
-# Clone template
-echo ""
-echo -e "${BLUE}📦 Cloning template...${NC}"
-git clone --depth 1 "$TEMPLATE_REPO" "$PROJECT_NAME"
+# A local run uses the checkout containing this script, including edits that
+# haven't been committed. Keep the source list narrow and respect .gitignore.
+if [[ "$LOCAL" == true ]]; then
+    source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    [[ -f "$source_dir/scripts/setup/main.go" ]] || { echo "--local needs a template checkout" >&2; exit 1; }
+    export GO_HTMX_TOOLS_CACHE="${GO_HTMX_TOOLS_CACHE:-$source_dir/.tools}"
+    target="$PWD/$PROJECT_NAME"
+    mkdir -- "$target"
+    (
+        cd "$source_dir"
+        git ls-files -z --cached --others --exclude-standard -- \
+            .dockerignore .env.example .github .gitignore AGENTS.md CLAUDE.md COMPARISON.md \
+            Dockerfile LICENSE Makefile QUICKSTART.md README.md cmd docker-compose.yml docs \
+            go.mod go.sum internal scripts setup.sh static styles templates |
+        while IFS= read -r -d '' file; do
+            [[ -f "$file" ]] || continue
+            mkdir -p -- "$target/$(dirname -- "$file")"
+            cp -P -- "$file" "$target/$file"
+        done
+    )
+else
+    echo -e "${BLUE}📦 Cloning template...${NC}"
+    git clone --depth 1 -- "$TEMPLATE_REPO" "$PROJECT_NAME"
+    rm -rf -- "$PROJECT_NAME/.git"
+fi
 cd "$PROJECT_NAME"
-
-# Remove git history
-echo -e "${BLUE}🧹 Cleaning up...${NC}"
-rm -rf .git
 rm -f create-go-htmx.sh
+git init -q
+if [[ "$CLEAN" == true ]]; then
+    SITE_NAME="${SITE_NAME:-$PROJECT_NAME}"
+    bash scripts/strip-examples.sh --clean "$SITE_NAME"
+fi
 
 # setup.sh renames the module, creates .env, installs dependencies and builds
 echo ""
 echo -e "${BLUE}🚀 Running setup (module: $MODULE_PATH)...${NC}"
-bash setup.sh "$MODULE_PATH" < /dev/null
+bash setup.sh "$MODULE_PATH" --name "$SITE_NAME" --url "$SITE_URL" < /dev/null
 
-# Initialize git (generated files and .env are gitignored)
+# Generated files and .env are gitignored.
 echo ""
-echo -e "${BLUE}📝 Initializing git repository...${NC}"
-git init -q
+echo -e "${BLUE}📝 Creating initial commit...${NC}"
 git add .
 git commit -q -m "Initial commit from go-htmx template"
 

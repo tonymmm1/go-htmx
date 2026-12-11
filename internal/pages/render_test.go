@@ -25,7 +25,7 @@ func TestNotFoundPage(t *testing.T) {
 
 	body := recorder.Body.String()
 	for _, expected := range []string{
-		"<title>Page not found · Go-HTMX</title>",
+		"<title>Page not found · " + templ.EscapeString(site.Name) + "</title>",
 		"Page not found",
 		"/no/such/page",
 		`href="/"`,
@@ -64,7 +64,7 @@ func TestPagesRenderContentOnlyForHTMXRequests(t *testing.T) {
 			}
 
 			body := recorder.Body.String()
-			if !strings.Contains(body, "About This Project") {
+			if !strings.Contains(body, "<h1") {
 				t.Errorf("response is missing the page content: %s", body)
 			}
 			if full := strings.Contains(body, "<html"); full != test.wantFull {
@@ -94,9 +94,9 @@ func TestLayoutHead(t *testing.T) {
 	body := recorder.Body.String()
 
 	for _, expected := range []string{
-		`<html lang="en">`,
-		"<title>About · Go-HTMX</title>",
-		`<meta name="description" content="What is included in the Go-HTMX starter template.">`,
+		`<html lang="` + templ.EscapeString(site.Lang) + `">`,
+		"<title>About · " + templ.EscapeString(site.Name) + "</title>",
+		`<meta name="description" content="`,
 		`<meta name="htmx-config" content="{&#34;includeIndicatorCSS&#34;:false}">`,
 		`<script src="/static/js/app.js?v=`,
 		`<script src="/static/js/htmx.min.js?v=`,
@@ -125,17 +125,18 @@ func TestLayoutHead(t *testing.T) {
 	}
 
 	home := performRequest(http.MethodGet, "/", "").Body.String()
-	if !strings.Contains(home, "<title>Go-HTMX</title>") {
+	if !strings.Contains(home, "<title>"+templ.EscapeString(site.Name)+"</title>") {
 		t.Error("home page title should be just the site name")
 	}
 }
 
 func TestLayoutLinkPreviewTags(t *testing.T) {
+	setSiteURL(t, "")
 	body := performRequest(http.MethodGet, "/about", "").Body.String()
 	for _, expected := range []string{
-		`<meta property="og:title" content="About · Go-HTMX">`,
-		`<meta property="og:description" content="What is included in the Go-HTMX starter template.">`,
-		`<meta property="og:site_name" content="Go-HTMX">`,
+		`<meta property="og:title" content="About · ` + templ.EscapeString(site.Name) + `">`,
+		`<meta property="og:description" content="`,
+		`<meta property="og:site_name" content="` + templ.EscapeString(site.Name) + `">`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("GET /about does not contain %q", expected)
@@ -176,7 +177,7 @@ func TestRenderError(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
 	}
 	body := recorder.Body.String()
-	for _, expected := range []string{"<title>Something went wrong · Go-HTMX</title>", ">500</p>", `href="/"`} {
+	for _, expected := range []string{"<title>Something went wrong · " + templ.EscapeString(site.Name) + "</title>", ">500</p>", `href="/"`} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("error page does not contain %q", expected)
 		}

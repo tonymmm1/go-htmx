@@ -6,6 +6,12 @@
 set -euo pipefail
 
 readonly PAGE_NAME="${1:-}"
+readonly NAV="${NAV:-false}"
+readonly INDEX="${INDEX:-true}"
+if [[ ! "$NAV" =~ ^(true|false)$ || ! "$INDEX" =~ ^(true|false)$ ]]; then
+    echo "Error: NAV and INDEX must be true or false." >&2
+    exit 1
+fi
 if [[ -z "$PAGE_NAME" ]]; then
     echo "Usage: bash scripts/new-page.sh <page-name>"
     echo "Example: bash scripts/new-page.sh contact-us"
@@ -32,21 +38,31 @@ readonly PAGE_COMPONENT="$(printf '%s\n' "$PAGE_NAME" | awk -F '[-_]' '{ for (i 
 # Human-readable title, e.g. contact-us -> "Contact Us".
 readonly PAGE_TITLE="$(printf '%s\n' "$PAGE_NAME" | awk -F '[-_]' '{ for (i = 1; i <= NF; i++) printf "%s%s%s", (i > 1 ? " " : ""), toupper(substr($i, 1, 1)), substr($i, 2); print "" }')"
 readonly TEMPLATE_FILE="templates/pages/${PAGE_SLUG}.templ"
+readonly TEST_FILE="internal/pages/${PAGE_SLUG}_page_test.go"
+readonly LAYOUT="templates/layouts/layout.templ"
 readonly HANDLERS_FILE="internal/pages/pages.go"
 readonly HANDLERS_TMP="${HANDLERS_FILE}.tmp"
 readonly TEMPLATE_TMP="${TEMPLATE_FILE}.tmp"
-
-if [[ -e "$TEMPLATE_FILE" ]]; then
-    echo "Error: $TEMPLATE_FILE already exists."
-    exit 1
+noindex=""
+want_noindex=false
+if [[ "$INDEX" == false ]]; then
+    noindex=$'\n\t\tNoIndex:     true,'
+    want_noindex=true
 fi
 
-if grep -Fq "Handle${PAGE_COMPONENT}" "$HANDLERS_FILE"; then
+for file in "$TEMPLATE_FILE" "$TEST_FILE"; do
+    if [[ -e "$file" ]]; then
+        echo "Error: $file already exists."
+        exit 1
+    fi
+done
+
+if grep -Eq "(^|[^[:alnum:]_])Handle${PAGE_COMPONENT}([^[:alnum:]_]|$)" internal/pages/*.go; then
     echo "Error: handler Handle${PAGE_COMPONENT} already exists."
     exit 1
 fi
 
-if grep -Fq "mux.HandleFunc(\"GET /${PAGE_SLUG}\"" "$HANDLERS_FILE"; then
+if grep -Fq "\"GET /${PAGE_SLUG}\"" internal/pages/*.go internal/server/*.go; then
     echo "Error: route /${PAGE_SLUG} already exists."
     exit 1
 fi
@@ -58,7 +74,12 @@ for marker in "// scaffold:routes" "// scaffold:sitemap"; do
     fi
 done
 
-trap 'rm -f -- "$HANDLERS_TMP" "$TEMPLATE_TMP"' EXIT
+if [[ "$NAV" == true ]] && ! grep -Fq '// scaffold:nav' "$LAYOUT"; then
+    echo "Error: marker '// scaffold:nav' not found in $LAYOUT."
+    exit 1
+fi
+
+trap 'rm -f -- "$HANDLERS_TMP" "$TEMPLATE_TMP" "$TEST_FILE.tmp" "$LAYOUT.tmp"' EXIT
 mkdir -p templates/pages
 
 cat > "$TEMPLATE_TMP" <<EOF
@@ -70,7 +91,7 @@ templ ${PAGE_COMPONENT}() {
 	@layouts.Layout(layouts.Meta{
 		Title:       "${PAGE_TITLE}",
 		Description: "TODO: describe the ${PAGE_TITLE} page in one sentence.",
-		Path:        "/${PAGE_SLUG}",
+		Path:        "/${PAGE_SLUG}",${noindex}
 	}) {
 		<div class="container mx-auto px-4 py-8">
 			<div class="prose lg:prose-xl mx-auto">
@@ -85,9 +106,9 @@ templ ${PAGE_COMPONENT}() {
 }
 EOF
 
-awk -v route="mux.HandleFunc(\"GET /${PAGE_SLUG}\", h.Handle${PAGE_COMPONENT})" -v path="\"/${PAGE_SLUG}\"," '
+awk -v route="mux.HandleFunc(\"GET /${PAGE_SLUG}\", h.Handle${PAGE_COMPONENT})" -v path="\"/${PAGE_SLUG}\"," -v indexed="$INDEX" '
     /\/\/ scaffold:routes/ { print "\t" route }
-    /\/\/ scaffold:sitemap/ { print "\t" path }
+    /\/\/ scaffold:sitemap/ && indexed == "true" { print "\t" path }
     { print }
 ' "$HANDLERS_FILE" > "$HANDLERS_TMP"
 
@@ -98,11 +119,44 @@ func (h *Handler) Handle${PAGE_COMPONENT}(w http.ResponseWriter, r *http.Request
 }
 EOF
 
+cat > "$TEST_FILE.tmp" <<EOF
+package pages
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func Test${PAGE_COMPONENT}Page(t *testing.T) {
+	recorder := performRequest(http.MethodGet, "/${PAGE_SLUG}", "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /${PAGE_SLUG} returned %d, want %d", recorder.Code, http.StatusOK)
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, "<title>${PAGE_TITLE} · ") {
+		t.Error("missing ${PAGE_TITLE} page title")
+	}
+	wantNoIndex := ${want_noindex}
+	if strings.Contains(body, \`<meta name="robots" content="noindex">\`) != wantNoIndex {
+		t.Error("unexpected robots metadata for /${PAGE_SLUG}")
+	}
+}
+EOF
+
+gofmt -w "$HANDLERS_TMP" "$TEST_FILE.tmp"
+if [[ "$NAV" == true ]]; then
+    awk -v link="@navLink(meta.Path, \"/${PAGE_SLUG}\", \"${PAGE_TITLE}\")" '
+        /\/\/ scaffold:nav/ { print substr($0, 1, index($0, "//") - 1) link }
+        { print }
+    ' "$LAYOUT" > "$LAYOUT.tmp"
+    mv -- "$LAYOUT.tmp" "$LAYOUT"
+fi
 mv -- "$TEMPLATE_TMP" "$TEMPLATE_FILE"
 mv -- "$HANDLERS_TMP" "$HANDLERS_FILE"
-gofmt -w "$HANDLERS_FILE"
+mv -- "$TEST_FILE.tmp" "$TEST_FILE"
 trap - EXIT
 
-echo "Created $TEMPLATE_FILE"
-echo "Added /${PAGE_SLUG} (route, sitemap entry) and Handle${PAGE_COMPONENT} to $HANDLERS_FILE"
+echo "Created $TEMPLATE_FILE and $TEST_FILE"
+echo "Added /${PAGE_SLUG} and Handle${PAGE_COMPONENT} (nav=$NAV, sitemap=$INDEX)"
 echo "Run 'make generate' (or leave 'make dev' running) to generate the Go template."

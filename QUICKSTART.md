@@ -1,6 +1,6 @@
 # Quick Start
 
-You need Go 1.27+, make and curl. There's no Node.js or npm: the CSS is built with the Tailwind standalone
+You need Go 1.27+, Git, make and curl. There's no Node.js or npm: the CSS is built with the Tailwind standalone
 CLI, which setup downloads into `.tools/`.
 
 ## 1. Create a project
@@ -11,11 +11,19 @@ generated templ code and built CSS.
 ### Option A: scaffolder
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/tonymmm1/go-htmx/main/create-go-htmx.sh \
-  | bash -s -- my-project github.com/you/my-project
+curl -fsSL https://raw.githubusercontent.com/tonymmm1/go-htmx/main/create-go-htmx.sh \
+  | bash -s -- my-project github.com/you/my-project --clean --name "My Website" --url https://example.org
+cd my-project
 ```
 
-Or download `create-go-htmx.sh` and run `bash create-go-htmx.sh my-project`; it prompts for the module
+With `--clean`, you get a minimal homepage and About page, a project README and no demos.
+Omit `--clean` to explore the examples. Both modes support `--name` and `--url`. The URL should contain
+only a scheme, host and optional port. The initial commit requires a configured Git identity.
+
+When running the script from a template checkout, add `--local` to use that working tree,
+including non-ignored source files, in place of the public default branch.
+
+Or download `create-go-htmx.sh` and run `bash create-go-htmx.sh my-project`. It prompts for the module
 path (default `github.com/<your user>/my-project`). The script clones the template into `my-project/`,
 removes its git history, runs `setup.sh` with your module path, and makes an initial git commit.
 
@@ -30,7 +38,7 @@ cd my-project
 bash setup.sh github.com/you/my-project
 ```
 
-`setup.sh` updates `go.mod` and every import in `.go`, `.templ` and generator scripts.
+`setup.sh` updates `go.mod` and local imports in `.go` and `.templ` files. Generators read the current module from `go.mod`.
 `make setup MODULE=github.com/you/my-project` does the same; plain `make setup` keeps the current module path.
 
 ### Option C: gonew
@@ -51,50 +59,36 @@ make dev
 ```
 
 Open **http://localhost:7331** (templ's live-reload proxy; the app itself listens on port 8080). Edit
-`templates/pages/index.templ` and the browser reloads. Go changes restart the server. `/examples` shows
-the htmx demos.
+`templates/pages/index.templ` and the browser reloads. Go changes restart the server.
+Sites created with demos have an `/examples` page.
 
 ## 3. First changes
 
 **Add a page:**
 
 ```bash
-make new-page pricing
+make new-page NAME=pricing NAV=true
 ```
 
 This creates `templates/pages/pricing.templ` and adds a `GET /pricing` route and `HandlePricing` handler
-to `internal/pages/pages.go`. To link it from the nav, add a line next to the others in
-`templates/layouts/layout.templ`:
-
-```templ
-@navLink(meta.Path, "/pricing", "Pricing")
-```
+to `internal/pages/pages.go`, along with a sitemap entry and a handler test in
+`internal/pages/pricing_page_test.go`. `NAV=true` adds a header link. Use `INDEX=false` to omit
+the sitemap entry and add a `noindex` tag. Run `make generate` if the dev server isn't running.
 
 **Add a component:**
 
 ```bash
-make new-component pricing-card
+make new-component NAME=pricing-card
 ```
 
 Then import `github.com/you/my-project/templates/components` in a page and use
 `@components.PricingCard("Pro")`.
 
 **Return a fragment for htmx.** Add a route in `internal/pages/pages.go` and render a component with
-`Render` (use `RenderPage` for full pages):
+`Render`. Use `RenderPage` for full pages. The [fragment recipe](docs/agents/recipes.md#add-an-htmx-fragment-endpoint)
+includes a component, handler and button that work in a clean project.
 
-```go
-mux.HandleFunc("GET /examples/time", h.HandleExampleTime)
-
-func (h *Handler) HandleExampleTime(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	now := time.Now().Format("Mon, 02 Jan 2006 15:04:05 MST")
-	Render(w, r, http.StatusOK, components.ServerTime(now))
-}
-```
-
-`templates/pages/examples.templ` and `templates/components/examples.templ` show the matching markup.
-
-**Make it your site:** run `make strip-examples` to remove the demo pages and the template's own docs,
+**Make it your site** by running `make strip-examples` if you kept the demos,
 then set the name, production URL, footer and other per-site values in `internal/site/site.go`.
 
 **Change themes or add CSS:** edit `styles/input.css`.

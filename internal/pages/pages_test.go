@@ -33,6 +33,7 @@ func TestStandardLibraryRouting(t *testing.T) {
 }
 
 func TestRobotsSitemapAndFavicon(t *testing.T) {
+	setSiteURL(t, "")
 	robots := performRequest(http.MethodGet, "/robots.txt", "")
 	if robots.Code != http.StatusOK || !strings.HasPrefix(robots.Body.String(), "User-agent: *\n") {
 		t.Errorf("GET /robots.txt returned %d %q", robots.Code, robots.Body.String())

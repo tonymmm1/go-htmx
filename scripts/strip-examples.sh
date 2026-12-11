@@ -39,9 +39,49 @@ drop_lines 'registerExampleRoutes|"/examples"' \
 # Pointers to the live examples in the agent docs.
 drop_lines 'examples\.(go|templ)' AGENTS.md docs/agents/recipes.md docs/agents/architecture.md
 
+# Only the scaffolder opts into replacing the starter pages on a fresh clone.
+# A later "make strip-examples" leaves the owner's pages alone.
+if [[ "${1:-}" == --clean ]]; then
+    module="$(awk '$1 == "module" { print $2; exit }' go.mod)"
+    cat > templates/pages/index.templ <<EOF
+package pagetemplates
+
+import (
+	"$module/internal/site"
+	"$module/templates/layouts"
+)
+
+templ Index() {
+	@layouts.Layout(layouts.Meta{Description: site.Name, Path: "/"}) {
+		<section class="container mx-auto px-4 py-16">
+			<h1 class="text-4xl font-bold wrap-anywhere">{ site.Name }</h1>
+		</section>
+	}
+}
+EOF
+    cat > templates/pages/about.templ <<EOF
+package pagetemplates
+
+import (
+	"$module/internal/site"
+	"$module/templates/layouts"
+)
+
+templ About() {
+	@layouts.Layout(layouts.Meta{Title: "About", Description: "About " + site.Name, Path: "/about"}) {
+		<section class="container mx-auto px-4 py-16">
+			<h1 class="text-4xl font-bold wrap-anywhere">About { site.Name }</h1>
+		</section>
+	}
+}
+EOF
+    awk '/^[[:space:]]*Footer = / { $0 = "\tFooter = Name" } { print }' internal/site/site.go > internal/site/site.go.strip
+    mv -- internal/site/site.go.strip internal/site/site.go
+fi
+
 # Replace the template's README, but never one you have already rewritten.
 if [[ -f README.md ]] && grep -q '^# Go-HTMX Starter Template' README.md; then
-    name="$(awk '$1 == "module" { n = split($2, parts, "/"); print parts[n]; exit }' go.mod)"
+    name="${2:-$(awk '$1 == "module" { n = split($2, parts, "/"); print parts[n]; exit }' go.mod)}"
     cat > README.md <<README
 # ${name}
 
@@ -51,6 +91,8 @@ binary. Based on the [go-htmx](https://github.com/tonymmm1/go-htmx) template.
 \`\`\`bash
 make setup   # once: .env, dependencies, CSS tools
 make dev     # http://localhost:7331 with live reload
+make new-page NAME=pricing NAV=true   # add a page, test and navigation link
+make new-component NAME=pricing-card
 make check   # format check, lint, tests, build
 make build   # ./bin/server with all assets embedded
 \`\`\`
