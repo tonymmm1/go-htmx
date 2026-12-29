@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha1"
@@ -419,9 +420,12 @@ func startHeadlessChrome(t *testing.T, chromeBin string) *cdpClient {
 		"--user-data-dir="+userDir,
 		"about:blank",
 	)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
 		cancel()
-		t.Skipf("could not start %s: %v", chromeBin, err)
+		t.Fatalf("could not start %s: %v", chromeBin, err)
 	}
 	exited := make(chan struct{})
 	go func() {
@@ -429,20 +433,33 @@ func startHeadlessChrome(t *testing.T, chromeBin string) *cdpClient {
 		close(exited)
 	}()
 	t.Cleanup(func() {
-		defer cancel()
-		select {
-		case <-exited:
-		case <-time.After(3 * time.Second):
-			cancel()
-			<-exited
+		cancel()
+		<-exited // Wait for the stderr copy to finish before reading it.
+		if t.Failed() && stderr.Len() > 0 {
+			t.Logf("%s stderr:\n%s", chromeBin, stderr.String())
 		}
 	})
+
+	// Cold starts on CI can take several seconds. Bound both discovery steps
+	// together and report a browser that exits before DevTools is ready.
+	const startupTimeout = 30 * time.Second
+	startup, stop := context.WithTimeout(ctx, startupTimeout)
+	defer stop()
+	retry := func(waitingFor string) {
+		t.Helper()
+		select {
+		case <-exited:
+			t.Fatalf("%s exited while waiting for %s (%s)", chromeBin, waitingFor, cmd.ProcessState)
+		case <-startup.Done():
+			t.Fatalf("%s startup timed out after %s waiting for %s", chromeBin, startupTimeout, waitingFor)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 
 	// Chromium writes the chosen port to <user-data-dir>/DevToolsActivePort.
 	portFile := filepath.Join(userDir, "DevToolsActivePort")
 	var port string
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	for {
 		data, err := os.ReadFile(portFile)
 		if err == nil {
 			if first, _, _ := strings.Cut(string(data), "\n"); strings.TrimSpace(first) != "" {
@@ -450,16 +467,16 @@ func startHeadlessChrome(t *testing.T, chromeBin string) *cdpClient {
 				break
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if port == "" {
-		cancel()
-		t.Fatalf("Chromium did not write %s within timeout", portFile)
+		retry(portFile)
 	}
 
+	req, err := http.NewRequestWithContext(startup, http.MethodGet, "http://127.0.0.1:"+port+"/json/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wsURL string
-	for time.Now().Before(deadline) {
-		resp, err := http.Get("http://127.0.0.1:" + port + "/json/list")
+	for {
+		resp, err := http.DefaultClient.Do(req)
 		if err == nil {
 			var targets []struct {
 				Type                 string `json:"type"`
@@ -477,16 +494,11 @@ func startHeadlessChrome(t *testing.T, chromeBin string) *cdpClient {
 				break
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if wsURL == "" {
-		cancel()
-		t.Fatalf("no page target found on Chromium port %s", port)
+		retry("page target at " + req.URL.String())
 	}
 
 	ws, err := dialWebSocket(wsURL)
 	if err != nil {
-		cancel()
 		t.Fatalf("connecting to CDP WebSocket: %v", err)
 	}
 

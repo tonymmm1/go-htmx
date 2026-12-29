@@ -18,6 +18,8 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CHROME_BIN: google-chrome
 
     steps:
       - name: Check out repository
@@ -40,8 +42,10 @@ jobs:
       - name: Install CSS tools (Tailwind standalone CLI, daisyUI)
         run: make tools
 
-      - name: Verify Go modules
-        run: go mod verify
+      - name: Verify Go modules before templ generation
+        run: |
+          go mod verify
+          go mod tidy -diff
 
       - name: Check formatting
         run: make fmt-check
